@@ -1,12 +1,15 @@
 mod actions;
 mod agents;
+mod update;
 
+use serde::Serialize;
 use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager, State, WindowEvent,
+    AppHandle, Emitter, Manager, State, WindowEvent,
 };
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 #[derive(Default)]
 struct Demo(Mutex<agents::DemoState>);
@@ -31,6 +34,83 @@ async fn agent_action(worker: String, action: String, demo: State<'_, Demo>) -> 
         .map_err(|e| e.to_string())?
 }
 
+#[derive(Serialize)]
+struct UpdateInfo {
+    can_update: bool,
+    repo: Option<String>,
+    suggested: Option<String>,
+}
+
+fn update_settings_path(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+    Ok(update::settings_path(app.path().app_config_dir().map_err(|e| e.to_string())?))
+}
+
+#[tauri::command]
+async fn update_info(app: AppHandle) -> Result<UpdateInfo, String> {
+    if agents::demo_mode() {
+        return Ok(UpdateInfo { can_update: true, repo: Some("someone/agents".into()), suggested: None });
+    }
+    let saved = update::load(&update_settings_path(&app)?).map(|s| s.repo);
+    let suggested = if saved.is_none() && update::can_update() {
+        tauri::async_runtime::spawn_blocking(update::detect_repo).await.ok().flatten()
+    } else {
+        None
+    };
+    Ok(UpdateInfo { can_update: update::can_update(), repo: saved, suggested })
+}
+
+#[tauri::command]
+fn save_update_source(app: AppHandle, repo: String) -> Result<(), String> {
+    update::save(&update_settings_path(&app)?, &update::UpdateSettings { repo })
+}
+
+#[tauri::command]
+async fn agent_update(app: AppHandle, worker: String) -> Result<String, String> {
+    actions::validate(&worker, "pause")?;
+    let say = {
+        let app = app.clone();
+        let worker = worker.clone();
+        move |text: &str| {
+            let _ = app.emit("update-progress", (worker.clone(), text.to_string()));
+        }
+    };
+    if agents::demo_mode() {
+        for step in ["Pausing so nothing new starts…", "Waiting for the story in progress to be saved…", "Downloading the newest version and installing it…"] {
+            say(step);
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        return Ok("Updated and running again (demo).".into());
+    }
+    let settings = update::load(&update_settings_path(&app)?).ok_or("Choose where updates come from first.")?;
+    tauri::async_runtime::spawn_blocking(move || update::run(&worker, &settings, say))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn autostart_enabled(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<(), String> {
+    let launcher = app.autolaunch();
+    if enabled { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
+}
+
+/// Turns on "start when I sign in" the first time the app runs, so it's there
+/// after a restart. The person can switch it off in the window.
+fn first_run_autostart(app: &AppHandle) {
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    let marker = dir.join("first-run-done");
+    if marker.exists() || agents::demo_mode() {
+        return;
+    }
+    let _ = app.autolaunch().enable();
+    let _ = std::fs::create_dir_all(&dir);
+    let _ = std::fs::write(marker, "");
+}
+
 fn show_main(app: &tauri::AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.show();
@@ -42,7 +122,15 @@ fn show_main(app: &tauri::AppHandle) {
 pub fn run() {
     tauri::Builder::default()
         .manage(Demo::default())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--background"])))
         .setup(|app| {
+            first_run_autostart(app.handle());
+            // Started by "start when I sign in": stay in the tray instead of opening the window.
+            if std::env::args().any(|a| a == "--background") {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.hide();
+                }
+            }
             let open = MenuItem::with_id(app, "open", "Open Agent Control", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit (the agents keep running)", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open, &quit])?;
@@ -67,7 +155,15 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![agent_status, agent_action])
+        .invoke_handler(tauri::generate_handler![
+            agent_status,
+            agent_action,
+            update_info,
+            save_update_source,
+            agent_update,
+            autostart_enabled,
+            set_autostart
+        ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Control");
 }

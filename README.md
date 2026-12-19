@@ -15,6 +15,13 @@ Status: early build. The plan lives with the owner; this README covers how to bu
    password `vscode`. The app window shows up on that desktop, using made-up demo
    agents.
 
+## Install it
+
+Installers are built by the manual **Build installers** workflow (Actions, then
+Build installers, then Run workflow). Each run leaves a Windows, macOS and Linux
+installer under **Artifacts** on the run's page. The installers aren't signed yet, so
+Windows and macOS show a warning the first time.
+
 ## Safety
 
 This repository is public. Builds run only on GitHub's own machines, never on a

@@ -50,3 +50,7 @@ main { display: block; }
 dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); max-width: 420px; }
 dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+footer { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
+footer input { vertical-align: middle; margin-right: 6px; }
+#confirm-input { width: 100%; font: inherit; padding: 7px 10px; margin-bottom: 14px; border-radius: 8px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); }
