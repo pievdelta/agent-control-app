@@ -1,0 +1,15 @@
+name: Safety checks
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  runners:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Every job runs on GitHub's own machines
+        run: python3 tools/check-runners.py
