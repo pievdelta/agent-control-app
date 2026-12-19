@@ -20,10 +20,7 @@ header { display: flex; justify-content: space-between; align-items: flex-end; m
 h1 { margin: 0 0 2px; font-size: 24px; }
 .muted { color: var(--muted); margin: 0; }
 .small { font-size: 13px; }
-.problem { background: var(--offline-bg); color: var(--offline); padding: 10px 14px; border-radius: 8px; }
-main { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
-.card h2 { margin: 0; font-size: 18px; }
 .role { color: var(--muted); font-size: 13px; margin: 2px 0 14px; min-height: 2.6em; }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; }
 .now { margin: 12px 0 0; font-size: 14px; }
@@ -33,3 +30,23 @@ main { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr
 .paused, .blocked { color: var(--paused); background: var(--paused-bg); }
 .offline { color: var(--offline); background: var(--offline-bg); }
 .unknown, .not-installed { color: var(--unknown); background: var(--unknown-bg); }
+.header-right { text-align: right; display: grid; gap: 6px; justify-items: end; }
+.notice { padding: 10px 14px; border-radius: 8px; background: var(--idle-bg); color: var(--idle); }
+.notice.bad { background: var(--offline-bg); color: var(--offline); }
+main { display: block; }
+.worker { margin-bottom: 26px; }
+.worker-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.worker-head h2 { margin: 0; font-size: 16px; }
+.worker-head .muted { font-size: 13px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.card h3 { margin: 0; font-size: 18px; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; cursor: pointer;
+  border: 1px solid var(--line); background: var(--card); color: var(--text); }
+.button:hover:not(:disabled) { border-color: var(--muted); }
+.button:disabled { opacity: 0.5; cursor: default; }
+.button.primary { background: var(--idle); color: var(--card); border-color: var(--idle); }
+.button.danger-outline { color: var(--offline); border-color: var(--offline); }
+dialog { border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--text); max-width: 420px; }
+dialog::backdrop { background: rgb(0 0 0 / 0.35); }
+.dialog-buttons { display: flex; justify-content: flex-end; gap: 8px; }
