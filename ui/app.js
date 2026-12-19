@@ -214,8 +214,43 @@ document.getElementById("pause-all").onclick = async () => {
   refresh();
 };
 
+async function checkForAppUpdate() {
+  const tauri = window.__TAURI__;
+  let available = null;
+  try {
+    available = await tauri.core.invoke("app_update_check");
+  } catch (error) {
+    return; // no connection right now; try again later
+  }
+  const box = document.getElementById("app-update");
+  const installButton = document.getElementById("app-update-button");
+  box.hidden = !available;
+  if (!available) return;
+  if (available.installer) {
+    document.getElementById("app-update-text").textContent = `Agent Control ${available.version} is ready. It installs itself and reopens in about a minute. The agents keep running.`;
+    installButton.hidden = false;
+    installButton.onclick = async () => {
+      installButton.disabled = true;
+      installButton.textContent = "Downloading…";
+      try {
+        await tauri.core.invoke("app_update_install");
+      } catch (error) {
+        installButton.disabled = false;
+        installButton.textContent = "Install it";
+        show("bad", `The app didn't update: ${error}`);
+      }
+    };
+  } else {
+    document.getElementById("app-update-text").textContent = `Agent Control ${available.version} is out. Download it from the app's releases page on GitHub.`;
+    installButton.hidden = true;
+  }
+}
+
 async function setup() {
   const tauri = window.__TAURI__;
+  tauri.core.invoke("app_version").then((v) => { document.getElementById("version").textContent = `Version ${v}`; });
+  checkForAppUpdate();
+  setInterval(checkForAppUpdate, 6 * 60 * 60 * 1000);
   tauri.event.listen("update-progress", (event) => {
     const [worker, text] = event.payload;
     show("good", `${WORKERS[worker].who}: ${text}`);

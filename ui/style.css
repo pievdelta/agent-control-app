@@ -31,7 +31,7 @@ h1 { margin: 0 0 2px; font-size: 24px; }
 .offline { color: var(--offline); background: var(--offline-bg); }
 .unknown, .not-installed { color: var(--unknown); background: var(--unknown-bg); }
 .header-right { text-align: right; display: grid; gap: 6px; justify-items: end; }
-.notice { padding: 10px 14px; border-radius: 8px; background: var(--idle-bg); color: var(--idle); }
+.notice { margin: 0 0 16px; padding: 10px 14px; border-radius: 8px; background: var(--idle-bg); color: var(--idle); }
 .notice.bad { background: var(--offline-bg); color: var(--offline); }
 main { display: block; }
 .worker { margin-bottom: 26px; }
@@ -54,3 +54,6 @@ footer { margin-top: 8px; padding-top: 14px; border-top: 1px solid var(--line); 
 footer input { vertical-align: middle; margin-right: 6px; }
 #confirm-input { width: 100%; font: inherit; padding: 7px 10px; margin-bottom: 14px; border-radius: 8px;
   border: 1px solid var(--line); background: var(--bg); color: var(--text); }
+.notice.update { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--working-bg); color: var(--working); }
+footer { display: flex; justify-content: space-between; align-items: center; }

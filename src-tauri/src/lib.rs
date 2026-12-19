@@ -1,5 +1,6 @@
 mod actions;
 mod agents;
+mod selfupdate;
 mod update;
 
 use serde::Serialize;
@@ -88,6 +89,36 @@ async fn agent_update(app: AppHandle, worker: String) -> Result<String, String> 
 }
 
 #[tauri::command]
+async fn app_update_check(app: AppHandle) -> Result<Option<selfupdate::Available>, String> {
+    let current = app.package_info().version.to_string();
+    if agents::demo_mode() {
+        return Ok(Some(selfupdate::Available { version: "0.3.0".into(), page: String::new(), installer: Some("demo".into()) }));
+    }
+    tauri::async_runtime::spawn_blocking(move || selfupdate::check(&current)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn app_update_install(app: AppHandle) -> Result<(), String> {
+    if agents::demo_mode() {
+        return Err("this is the demo, so nothing was installed".into());
+    }
+    let current = app.package_info().version.to_string();
+    let available = tauri::async_runtime::spawn_blocking(move || selfupdate::check(&current))
+        .await
+        .map_err(|e| e.to_string())??
+        .ok_or("You already have the newest version.")?;
+    tauri::async_runtime::spawn_blocking(move || selfupdate::install(&available)).await.map_err(|e| e.to_string())??;
+    // The installer takes over from here and reopens the app.
+    app.exit(0);
+    Ok(())
+}
+
+#[tauri::command]
+fn app_version(app: AppHandle) -> String {
+    app.package_info().version.to_string()
+}
+
+#[tauri::command]
 fn autostart_enabled(app: AppHandle) -> bool {
     app.autolaunch().is_enabled().unwrap_or(false)
 }
@@ -162,7 +193,10 @@ pub fn run() {
             save_update_source,
             agent_update,
             autostart_enabled,
-            set_autostart
+            set_autostart,
+            app_update_check,
+            app_update_install,
+            app_version
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Control");

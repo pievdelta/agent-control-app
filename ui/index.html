@@ -17,11 +17,16 @@
       <p id="checked" class="muted small"></p>
     </div>
   </header>
+  <div id="app-update" class="notice update" hidden>
+    <span id="app-update-text"></span>
+    <button id="app-update-button" class="button primary" type="button" hidden>Install it</button>
+  </div>
   <p id="problem" class="notice bad" hidden></p>
   <p id="result" class="notice" hidden></p>
   <main id="workers" aria-live="polite"></main>
   <footer>
     <label class="muted small"><input id="autostart" type="checkbox"> Start Agent Control when I sign in</label>
+    <span id="version" class="muted small"></span>
   </footer>
   <dialog id="confirm">
     <p id="confirm-text"></p>

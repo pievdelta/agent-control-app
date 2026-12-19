@@ -17,10 +17,14 @@ Status: early build. The plan lives with the owner; this README covers how to bu
 
 ## Install it
 
-Installers are built by the manual **Build installers** workflow (Actions, then
-Build installers, then Run workflow). Each run leaves a Windows, macOS and Linux
-installer under **Artifacts** on the run's page. The installers aren't signed yet, so
-Windows and macOS show a warning the first time.
+Download the installer for your computer from the newest release on this repo's
+**Releases** page and run it once. After that the app checks for new versions every
+few hours: on Windows it installs them itself with one click, and on macOS and Linux
+it says a new version is out. The installers aren't signed yet, so Windows and macOS
+show a warning the first time.
+
+A new release is published automatically when the version number in
+`src-tauri/tauri.conf.json` changes on main.
 
 ## Safety
 
