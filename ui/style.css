@@ -1,0 +1,35 @@
+:root {
+  color-scheme: light dark;
+  --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
+  --working: #1f7a4d; --working-bg: #e3f4ea; --idle: #3d5a80; --idle-bg: #e6edf6;
+  --paused: #9a6200; --paused-bg: #fbf0d9; --offline: #a33a3a; --offline-bg: #f8e3e3;
+  --unknown: #5d6673; --unknown-bg: #eceef1;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #15181c; --card: #1e2227; --text: #e8eaed; --muted: #9aa3ad; --line: #2c3238;
+    --working: #6fd39c; --working-bg: #193326; --idle: #9dbbe6; --idle-bg: #1d2a3b;
+    --paused: #f0c06a; --paused-bg: #3a2e14; --offline: #f19a9a; --offline-bg: #3b1f1f;
+    --unknown: #9aa3ad; --unknown-bg: #2a2f35;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px 32px; background: var(--bg); color: var(--text);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+header { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 20px; }
+h1 { margin: 0 0 2px; font-size: 24px; }
+.muted { color: var(--muted); margin: 0; }
+.small { font-size: 13px; }
+.problem { background: var(--offline-bg); color: var(--offline); padding: 10px 14px; border-radius: 8px; }
+main { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.card h2 { margin: 0; font-size: 18px; }
+.role { color: var(--muted); font-size: 13px; margin: 2px 0 14px; min-height: 2.6em; }
+.pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; }
+.now { margin: 12px 0 0; font-size: 14px; }
+.now b { font-weight: 600; }
+.working { color: var(--working); background: var(--working-bg); }
+.idle { color: var(--idle); background: var(--idle-bg); }
+.paused, .blocked { color: var(--paused); background: var(--paused-bg); }
+.offline { color: var(--offline); background: var(--offline-bg); }
+.unknown, .not-installed { color: var(--unknown); background: var(--unknown-bg); }

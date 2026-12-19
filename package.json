@@ -1,0 +1,14 @@
+{
+  "name": "agent-control-app",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "tauri dev",
+    "dev:demo": "AGENT_APP_DEMO=1 tauri dev",
+    "build": "tauri build",
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2"
+  }
+}
