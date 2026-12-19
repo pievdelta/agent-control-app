@@ -1,14 +1,34 @@
+mod actions;
 mod agents;
 
+use std::sync::Mutex;
 use tauri::{
     menu::{Menu, MenuItem},
     tray::TrayIconBuilder,
-    Manager, WindowEvent,
+    Manager, State, WindowEvent,
 };
 
+#[derive(Default)]
+struct Demo(Mutex<agents::DemoState>);
+
 #[tauri::command]
-async fn agent_status() -> agents::Snapshot {
-    tauri::async_runtime::spawn_blocking(agents::snapshot).await.unwrap_or_else(|_| agents::demo())
+async fn agent_status(demo: State<'_, Demo>) -> Result<agents::Snapshot, String> {
+    if agents::demo_mode() {
+        let state = demo.0.lock().map_err(|e| e.to_string())?;
+        return Ok(agents::demo_from(&state));
+    }
+    tauri::async_runtime::spawn_blocking(agents::snapshot).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn agent_action(worker: String, action: String, demo: State<'_, Demo>) -> Result<String, String> {
+    if agents::demo_mode() {
+        let mut state = demo.0.lock().map_err(|e| e.to_string())?;
+        return actions::perform_demo(&mut state, &worker, &action);
+    }
+    tauri::async_runtime::spawn_blocking(move || actions::perform(&worker, &action))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 fn show_main(app: &tauri::AppHandle) {
@@ -21,6 +41,7 @@ fn show_main(app: &tauri::AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
+        .manage(Demo::default())
         .setup(|app| {
             let open = MenuItem::with_id(app, "open", "Open Agent Control", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "Quit (the agents keep running)", true, None::<&str>)?;
@@ -46,7 +67,7 @@ pub fn run() {
                 let _ = window.hide();
             }
         })
-        .invoke_handler(tauri::generate_handler![agent_status])
+        .invoke_handler(tauri::generate_handler![agent_status, agent_action])
         .run(tauri::generate_context!())
         .expect("error while running Agent Control");
 }

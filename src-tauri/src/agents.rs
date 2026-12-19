@@ -18,12 +18,25 @@ pub struct Agent {
     pub story: Option<String>,
 }
 
+/// A program on the computer that runs one or more agents. Buttons act on workers:
+/// Codex and Antigravity share the "story-team" worker, so they pause together.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Worker {
+    pub id: String,
+    pub installed: bool,
+    pub running: bool,
+    pub paused: bool,
+    pub boost_until: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Snapshot {
     pub computer: String,
     pub source: String,
     pub checked_at: f64,
     pub agents: Vec<Agent>,
+    pub workers: Vec<Worker>,
+    pub can_start_stop: bool,
     pub problem: Option<String>,
 }
 
@@ -38,6 +51,8 @@ struct RawAgent {
 struct RawSnapshot {
     checked_at: f64,
     agents: Vec<RawAgent>,
+    #[serde(default)]
+    workers: Vec<Worker>,
 }
 
 const KNOWN_STATES: [&str; 7] = ["working", "idle", "paused", "blocked", "offline", "not-installed", "unknown"];
@@ -66,7 +81,16 @@ pub fn parse(output: &str, computer: &str, source: &str) -> Result<Snapshot, Str
             Agent { id: a.id, name: name.into(), role: role.into(), state, story }
         })
         .collect();
-    Ok(Snapshot { computer: computer.into(), source: source.into(), checked_at: raw.checked_at, agents, problem: None })
+    let workers = raw.workers.into_iter().filter(|w| crate::actions::WORKERS.contains(&w.id.as_str())).collect();
+    Ok(Snapshot {
+        computer: computer.into(),
+        source: source.into(),
+        checked_at: raw.checked_at,
+        agents,
+        workers,
+        can_start_stop: crate::actions::can_start_stop(),
+        problem: None,
+    })
 }
 
 fn now() -> f64 {
@@ -77,22 +101,54 @@ fn computer_name() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "This computer".into())
 }
 
-pub fn demo() -> Snapshot {
-    let make = |id: &str, state: &str, story: Option<&str>| {
+/// Made-up agents for trying the app anywhere. The buttons change this state.
+#[derive(Debug, Clone)]
+pub struct DemoState {
+    pub story_team: Worker,
+    pub claude: Worker,
+}
+
+impl Default for DemoState {
+    fn default() -> Self {
+        let worker = |id: &str, paused: bool| Worker { id: id.into(), installed: true, running: true, paused, boost_until: None };
+        DemoState { story_team: worker("story-team", false), claude: worker("claude", true) }
+    }
+}
+
+pub fn demo_from(state: &DemoState) -> Snapshot {
+    let make = |id: &str, worker: &Worker, busy: Option<&str>| {
         let (name, role) = describe(id);
-        Agent { id: id.into(), name: name.into(), role: role.into(), state: state.into(), story: story.map(Into::into) }
+        let state = if !worker.running { "offline" } else if worker.paused { "paused" } else if busy.is_some() { "working" } else { "idle" };
+        Agent {
+            id: id.into(),
+            name: name.into(),
+            role: role.into(),
+            state: state.into(),
+            story: if state == "working" { busy.map(Into::into) } else { None },
+        }
     };
     Snapshot {
         computer: "Demo computer".into(),
         source: "demo".into(),
         checked_at: now(),
         agents: vec![
-            make("codex", "working", Some("Add a search box to the trips list")),
-            make("antigravity", "idle", None),
-            make("claude", "paused", None),
+            make("codex", &state.story_team, Some("Add a search box to the trips list")),
+            make("antigravity", &state.story_team, None),
+            make("claude", &state.claude, None),
         ],
+        workers: vec![state.story_team.clone(), state.claude.clone()],
+        can_start_stop: true,
         problem: None,
     }
+}
+
+#[cfg(test)]
+pub fn demo() -> Snapshot {
+    demo_from(&DemoState::default())
+}
+
+pub fn demo_mode() -> bool {
+    std::env::var("AGENT_APP_DEMO").map(|v| v == "1").unwrap_or(false)
 }
 
 fn offline(problem: String, source: &str) -> Snapshot {
@@ -103,30 +159,47 @@ fn offline(problem: String, source: &str) -> Snapshot {
             Agent { id: (*id).into(), name: name.into(), role: role.into(), state: "unknown".into(), story: None }
         })
         .collect();
-    Snapshot { computer: computer_name(), source: source.into(), checked_at: now(), agents, problem: Some(problem) }
+    Snapshot {
+        computer: computer_name(),
+        source: source.into(),
+        checked_at: now(),
+        agents,
+        workers: vec![],
+        can_start_stop: false,
+        problem: Some(problem),
+    }
+}
+
+/// Builds a command that runs where the agents live: inside Ubuntu on Windows,
+/// directly elsewhere. `program` and `args` are always fixed strings from this app.
+pub fn agent_side_command(program: &str, args: &[&str]) -> Command {
+    if cfg!(target_os = "windows") {
+        let mut command = Command::new("wsl.exe");
+        command.arg("-e").arg(program).args(args);
+        hide_console(&mut command);
+        command
+    } else {
+        let mut command = Command::new(program);
+        command.args(args);
+        command
+    }
+}
+
+#[allow(unused_variables)]
+pub fn hide_console(command: &mut Command) {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // no flashing console window
+    }
 }
 
 fn reader_command() -> (Command, &'static str) {
-    if cfg!(target_os = "windows") {
-        let mut command = Command::new("wsl.exe");
-        command.args(["-e", "python3", "-c", READER]);
-        #[cfg(target_os = "windows")]
-        {
-            use std::os::windows::process::CommandExt;
-            command.creation_flags(0x0800_0000); // no flashing console window
-        }
-        (command, "ubuntu-on-windows")
-    } else {
-        let mut command = Command::new("python3");
-        command.args(["-c", READER]);
-        (command, "this-computer")
-    }
+    let source = if cfg!(target_os = "windows") { "ubuntu-on-windows" } else { "this-computer" };
+    (agent_side_command("python3", &["-c", READER]), source)
 }
 
 pub fn snapshot() -> Snapshot {
-    if std::env::var("AGENT_APP_DEMO").map(|v| v == "1").unwrap_or(false) {
-        return demo();
-    }
     let (mut command, source) = reader_command();
     match command.output() {
         Ok(out) if out.status.success() => {
@@ -175,6 +248,27 @@ mod tests {
     #[test]
     fn garbage_is_an_error_not_a_crash() {
         assert!(parse("not json", "PC", "x").is_err());
+    }
+
+    #[test]
+    fn reads_workers_and_drops_unknown_ones() {
+        let out = r#"{"checked_at": 1, "agents": [], "workers": [
+            {"id": "story-team", "installed": true, "running": true, "paused": false, "boost_until": 99.0},
+            {"id": "stranger", "installed": true, "running": true, "paused": false, "boost_until": null}]}"#
+            .replace('\n', " ");
+        let snap = parse(&out, "PC", "x").unwrap();
+        assert_eq!(snap.workers.len(), 1);
+        assert_eq!(snap.workers[0].boost_until, Some(99.0));
+    }
+
+    #[test]
+    fn demo_pause_shows_on_both_story_agents() {
+        let mut state = DemoState::default();
+        state.story_team.paused = true;
+        let snap = demo_from(&state);
+        assert_eq!(snap.agents[0].state, "paused");
+        assert_eq!(snap.agents[1].state, "paused");
+        assert_eq!(snap.agents[0].story, None);
     }
 
     #[test]

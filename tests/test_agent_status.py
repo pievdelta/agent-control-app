@@ -72,6 +72,18 @@ class StatusReaderTest(unittest.TestCase):
         self.folder("dreamline-agent")
         self.assertEqual(self.read()["codex"]["state"], "offline")
 
+    def test_workers_report_pause_and_faster_work(self):
+        root = self.folder("dreamline-agent")
+        (root / "paused").touch()
+        (root / "boost.json").write_text(json.dumps({"until": time.time() + 600}))
+        env = dict(os.environ, HOME=str(self.home))
+        out = json.loads(subprocess.run([sys.executable, "-I", str(READER)], env=env, check=True,
+                                        capture_output=True, text=True).stdout)
+        workers = {w["id"]: w for w in out["workers"]}
+        self.assertTrue(workers["story-team"]["paused"])
+        self.assertIsNotNone(workers["story-team"]["boost_until"])
+        self.assertFalse(workers["claude"]["installed"])
+
     def test_claude_heartbeat(self):
         root = self.folder("claude-agent")
         self.hold_lock(root / "runner.lock")

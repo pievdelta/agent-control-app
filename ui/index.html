@@ -12,10 +12,21 @@
       <h1>Your agents</h1>
       <p id="where" class="muted">Checking…</p>
     </div>
-    <p id="checked" class="muted small"></p>
+    <div class="header-right">
+      <button id="pause-all" class="button danger-outline" type="button">Pause everything</button>
+      <p id="checked" class="muted small"></p>
+    </div>
   </header>
-  <p id="problem" class="problem" hidden></p>
-  <main id="agents" aria-live="polite"></main>
+  <p id="problem" class="notice bad" hidden></p>
+  <p id="result" class="notice" hidden></p>
+  <main id="workers" aria-live="polite"></main>
+  <dialog id="confirm">
+    <p id="confirm-text"></p>
+    <div class="dialog-buttons">
+      <button id="confirm-no" class="button" type="button">Cancel</button>
+      <button id="confirm-yes" class="button primary" type="button">Yes</button>
+    </div>
+  </dialog>
   <script src="app.js"></script>
 </body>
 </html>

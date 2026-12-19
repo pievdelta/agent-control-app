@@ -64,6 +64,24 @@ def story_title(story_id):
     return story_id
 
 
+def boost_until(folder):
+    info = read_json(folder / "boost.json", 4096)
+    try:
+        until = float(info["until"])
+    except (TypeError, KeyError, ValueError):
+        return None
+    return until if until > time.time() else None
+
+
+def worker(worker_id, folder):
+    if not folder.is_dir():
+        return {"id": worker_id, "installed": False, "running": False, "paused": False, "boost_until": None}
+    state = read_json(folder / "state.json") or {}
+    paused = (folder / "paused").exists() or bool(state.get("remote_pause_at"))
+    return {"id": worker_id, "installed": True, "running": lock_held(folder / "runner.lock"),
+            "paused": paused, "boost_until": boost_until(folder)}
+
+
 def main():
     now = time.time()
     agents = []
@@ -100,7 +118,8 @@ def main():
         agents.append({"id": "claude", "state": value, "story": None})
     else:
         agents.append({"id": "claude", "state": "not-installed", "story": None})
-    print(json.dumps({"checked_at": now, "agents": agents}))
+    workers = [worker("story-team", DREAMLINE), worker("claude", CLAUDE)]
+    print(json.dumps({"checked_at": now, "agents": agents, "workers": workers}))
 
 
 if __name__ == "__main__":
