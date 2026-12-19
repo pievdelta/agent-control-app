@@ -20,6 +20,8 @@ const WORKERS = {
 };
 
 let busy = false;
+let updating = null; // the worker being updated, if any
+let updateInfo = { can_update: false, repo: null, suggested: null };
 
 function element(tag, className, text) {
   const node = document.createElement(tag);
@@ -39,11 +41,14 @@ function show(kind, text) {
   node.textContent = text || "";
 }
 
-function confirmFirst(text) {
+function confirmFirst(text, input) {
   const dialog = document.getElementById("confirm");
+  const field = document.getElementById("confirm-input");
   document.getElementById("confirm-text").textContent = text;
+  field.hidden = input === undefined;
+  field.value = input || "";
   return new Promise((resolve) => {
-    const done = (answer) => { dialog.close(); resolve(answer); };
+    const done = (answer) => { dialog.close(); resolve(answer && input !== undefined ? field.value.trim() : answer); };
     document.getElementById("confirm-yes").onclick = () => done(true);
     document.getElementById("confirm-no").onclick = () => done(false);
     dialog.oncancel = () => done(false);
@@ -86,6 +91,9 @@ function controls(worker, snapshot) {
     box.append(button("Back to normal speed", () => act(worker.id, "boost-off", `Normal speed again for ${info.who}.`)));
   } else {
     box.append(button("Work faster for 4 hours", () => act(worker.id, "boost-on", `${info.who} will check for work every 5 minutes for the next 4 hours.`)));
+  }
+  if (updateInfo.can_update) {
+    box.append(button(updating === worker.id ? "Updating…" : "Update", () => update(worker.id)));
   }
   if (snapshot.can_start_stop) {
     if (worker.running) {
@@ -136,7 +144,47 @@ function render(snapshot) {
     section.append(head, cards);
     return section;
   }));
-  if (busy) document.querySelectorAll("#workers button, #pause-all").forEach((b) => (b.disabled = true));
+  if (busy || updating) document.querySelectorAll("#workers button, #pause-all").forEach((b) => (b.disabled = true));
+}
+
+async function chooseUpdateSource() {
+  if (updateInfo.repo) return true;
+  let repo = null;
+  if (updateInfo.suggested) {
+    const ok = await confirmFirst(`Updates will come from ${updateInfo.suggested} on GitHub, the same place the agents were installed from. Use it?`);
+    if (ok) repo = updateInfo.suggested;
+  }
+  if (!repo) {
+    repo = await confirmFirst("Which GitHub repository are the agents installed from? Type it as owner/name.", "");
+  }
+  if (!repo) return false;
+  try {
+    await window.__TAURI__.core.invoke("save_update_source", { repo });
+    updateInfo.repo = repo;
+    return true;
+  } catch (error) {
+    show("bad", `Couldn't save that: ${error}`);
+    return false;
+  }
+}
+
+async function update(worker) {
+  if (busy || updating) return;
+  if (!(await chooseUpdateSource())) return;
+  const who = WORKERS[worker].who;
+  const ok = await confirmFirst(`Update ${who} to the newest version? They pause, finish the story in progress, update, then carry on. It can take several minutes.`);
+  if (!ok) return;
+  updating = worker;
+  show("good", `Updating ${who}…`);
+  await refresh();
+  try {
+    show("good", await window.__TAURI__.core.invoke("agent_update", { worker }));
+  } catch (error) {
+    show("bad", `${who} didn't update: ${error}`);
+  } finally {
+    updating = null;
+    refresh();
+  }
 }
 
 async function refresh() {
@@ -166,5 +214,29 @@ document.getElementById("pause-all").onclick = async () => {
   refresh();
 };
 
-refresh();
-setInterval(() => { if (!busy) refresh(); }, 10000);
+async function setup() {
+  const tauri = window.__TAURI__;
+  tauri.event.listen("update-progress", (event) => {
+    const [worker, text] = event.payload;
+    show("good", `${WORKERS[worker].who}: ${text}`);
+  });
+  try {
+    updateInfo = await tauri.core.invoke("update_info");
+  } catch (error) {
+    updateInfo = { can_update: false, repo: null, suggested: null };
+  }
+  const box = document.getElementById("autostart");
+  box.checked = await tauri.core.invoke("autostart_enabled").catch(() => false);
+  box.onchange = async () => {
+    try {
+      await tauri.core.invoke("set_autostart", { enabled: box.checked });
+    } catch (error) {
+      box.checked = !box.checked;
+      show("bad", `Couldn't change that: ${error}`);
+    }
+  };
+  refresh();
+}
+
+setup();
+setInterval(() => { if (!busy && !updating) refresh(); }, 10000);
