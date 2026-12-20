@@ -1,4 +1,4 @@
-import OAuthProvider, { AuthorizationError, authorizationErrorRedirect, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import OAuthProvider, { AuthorizationError, authorizationErrorRedirect, type AuthRequest, type OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import { createMcpHandler } from "@modelcontextprotocol/server";
 import { Desk } from "./desk";
 import { githubAuthorizeUrl, githubLogin, pkceChallenge } from "./github";
@@ -71,13 +71,23 @@ const mcpHandler = {
 
 // ---------- everything else: sign-in pages and the app's own calls ----------
 
+// The chat sign-in keeps its in-progress steps on the front desk itself, not in browser
+// cookies, because some chat apps open the sign-in in a window that doesn't keep cookies.
+// A forged approval from another site is refused by checking where the form was sent from.
+
+function sentFromHere(request: Request): boolean {
+  const origin = request.headers.get("Origin");
+  if (origin) return origin === new URL(request.url).origin;
+  return request.headers.get("Sec-Fetch-Site") === "same-origin";
+}
+
 async function authorizeGet(request: Request, env: Env): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER;
   try {
     const authRequest = await oauth.parseAuthRequest(request);
     const details = await oauth.describeConsent(authRequest);
-    const consent = await oauth.beginConsent(authRequest);
-    return page(`Allow ${details.clientName}?`, consentPage(details, consent.handle), 200, consent.headers);
+    const handle = await desk(env).putPending("consent", JSON.stringify(authRequest));
+    return page(`Allow ${details.clientName}?`, consentPage(details, handle));
   } catch (error) {
     if (error instanceof AuthorizationError) {
       return error.redirectTo ? redirect(error.redirectTo) : messagePage("Can't connect", error.description, false);
@@ -87,56 +97,37 @@ async function authorizeGet(request: Request, env: Env): Promise<Response> {
 }
 
 async function authorizePost(request: Request, env: Env): Promise<Response> {
-  const oauth = env.OAUTH_PROVIDER;
+  if (!sentFromHere(request)) return messagePage("Can't connect", "That approval didn't come from this page. Start again from your chat app.", false);
   const form = await request.formData();
-  const handle = String(form.get("handle") ?? "");
-  try {
-    if (form.get("decision") !== "approve") {
-      const denied = await oauth.denyConsent(request, handle);
-      return redirect(denied.redirectTo, denied.headers);
-    }
-    const approved = await oauth.approveConsent(request, handle);
-    const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
-    const { state, headers } = await oauth.beginUpstream(approved.request, { data: { verifier }, headers: approved.headers });
-    const callback = `${new URL(request.url).origin}/callback`;
-    return redirect(githubAuthorizeUrl(env, callback, state, await pkceChallenge(verifier)), headers);
-  } catch (error) {
-    if (error instanceof AuthorizationError) {
-      return error.redirectTo ? redirect(error.redirectTo) : messagePage("Can't connect", error.description, false);
-    }
-    throw error;
-  }
+  const saved = await desk(env).takePending("consent", String(form.get("handle") ?? ""));
+  if (!saved) return messagePage("Can't connect", "This page expired or was already used. Start connecting again from your chat app.", false);
+  const authRequest = JSON.parse(saved) as AuthRequest;
+  if (form.get("decision") !== "approve") return redirect(authorizationErrorRedirect(authRequest, "access_denied"));
+  const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = await desk(env).putPending("github", JSON.stringify({ authRequest, verifier }));
+  const callback = `${new URL(request.url).origin}/callback`;
+  return redirect(githubAuthorizeUrl(env, callback, state, await pkceChallenge(verifier)));
 }
 
-async function mcpCallback(request: Request, env: Env): Promise<Response> {
-  const oauth = env.OAUTH_PROVIDER;
+async function mcpCallback(request: Request, env: Env, saved: string): Promise<Response> {
   const url = new URL(request.url);
-  let resumed;
-  try {
-    resumed = await oauth.finishUpstream<{ verifier: string }>(request);
-  } catch (error) {
-    if (error instanceof AuthorizationError) return messagePage("Sign-in expired", "Start connecting again from your chat app.", false);
-    throw error;
-  }
-  const { request: original, data, headers } = resumed;
+  const { authRequest: original, verifier } = JSON.parse(saved) as { authRequest: AuthRequest; verifier: string };
   const code = url.searchParams.get("code");
-  if (url.searchParams.get("error") || !code) {
-    return redirect(authorizationErrorRedirect(original, "access_denied"), headers);
-  }
-  const user = await githubLogin(env, code, `${url.origin}/callback`, data.verifier);
-  if ("failed" in user) return redirect(authorizationErrorRedirect(original, "access_denied", user.failed), headers);
+  if (url.searchParams.get("error") || !code) return redirect(authorizationErrorRedirect(original, "access_denied"));
+  const user = await githubLogin(env, code, `${url.origin}/callback`, verifier);
+  if ("failed" in user) return redirect(authorizationErrorRedirect(original, "access_denied", user.failed));
   if (!sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
-    return redirect(authorizationErrorRedirect(original, "access_denied", "Only the owner's GitHub account can connect."), headers);
+    return redirect(authorizationErrorRedirect(original, "access_denied", "Only the owner's GitHub account can connect."));
   }
-  const client = await oauth.lookupClient(original.clientId);
-  const { redirectTo } = await oauth.completeAuthorization({
+  const client = await env.OAUTH_PROVIDER.lookupClient(original.clientId);
+  const { redirectTo } = await env.OAUTH_PROVIDER.completeAuthorization({
     request: original,
     userId: String(user.id),
     metadata: { login: user.login },
     scope: ["agents"],
     props: { login: user.login, client: client?.clientName ?? "a chat" } satisfies Props,
   });
-  return redirect(redirectTo, headers);
+  return redirect(redirectTo);
 }
 
 async function pairPost(request: Request, env: Env): Promise<Response> {
@@ -212,10 +203,11 @@ const defaultHandler = {
     // GitHub sends both sign-ins back to exactly /callback, which suits both GitHub OAuth Apps
     // and GitHub Apps. A computer's pairing is told apart by its own cookie and state.
     if (path === "/callback") {
-      const cookie = readCookie(request.headers.get("Cookie"), PAIR_COOKIE);
       const state = url.searchParams.get("state") ?? "";
-      if (cookie && state && (await desk(env).isPairLogin(state))) return pairCallback(request, env);
-      return mcpCallback(request, env);
+      const chat = await desk(env).takePending("github", state);
+      if (chat) return mcpCallback(request, env, chat);
+      if (state && (await desk(env).isPairLogin(state))) return pairCallback(request, env);
+      return messagePage("Sign-in expired", "This sign-in expired or was already used. Start again from your chat app or the Agent Control app.", false);
     }
     if (path === "/pair") return request.method === "POST" ? pairPost(request, env) : pairPage();
     return new Response("Not found", { status: 404 });

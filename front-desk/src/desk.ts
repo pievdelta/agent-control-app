@@ -74,6 +74,8 @@ export class Desk extends DurableObject {
         id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, created_at INTEGER NOT NULL,
         added_by TEXT);
       CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+      CREATE TABLE IF NOT EXISTS pending (
+        key_hash TEXT PRIMARY KEY, kind TEXT NOT NULL, data TEXT NOT NULL, expires_at INTEGER NOT NULL);
     `);
   }
 
@@ -278,6 +280,35 @@ export class Desk extends DurableObject {
   disconnect(): void {
     this.sql.exec(`DELETE FROM computer`);
     this.sql.exec(`UPDATE jobs SET state = 'expired', message = 'The computer was disconnected.' WHERE state IN ('queued','sent')`);
+  }
+
+  // ---------- chat sign-in steps in progress ----------
+
+  /** Keeps a sign-in step for 10 minutes and returns the one key that opens it. */
+  async putPending(kind: string, data: string): Promise<string> {
+    const now = Date.now();
+    this.sql.exec(`DELETE FROM pending WHERE expires_at < ?`, now);
+    const key = toBase64Url(random(32));
+    this.sql.exec(
+      `INSERT INTO pending (key_hash, kind, data, expires_at) VALUES (?, ?, ?, ?)`,
+      await sha256Hex(key), kind, data.slice(0, 32_000), now + 10 * 60 * 1000,
+    );
+    return key;
+  }
+
+  /** Opens a sign-in step once. Returns null when it is unknown, expired or already used. */
+  async takePending(kind: string, key: string): Promise<string | null> {
+    if (!key) return null;
+    const hash = await sha256Hex(key);
+    const row = this.sql.exec(`SELECT * FROM pending WHERE key_hash = ? AND kind = ?`, hash, kind).toArray()[0];
+    if (!row) return null;
+    this.sql.exec(`DELETE FROM pending WHERE key_hash = ?`, hash);
+    return (row.expires_at as number) < Date.now() ? null : (row.data as string);
+  }
+
+  async hasPending(kind: string, key: string): Promise<boolean> {
+    if (!key) return false;
+    return this.sql.exec(`SELECT 1 FROM pending WHERE key_hash = ? AND kind = ? AND expires_at > ?`, await sha256Hex(key), kind, Date.now()).toArray().length > 0;
   }
 
   // ---------- shared notes ----------

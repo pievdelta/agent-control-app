@@ -95,10 +95,10 @@ class Browser {
     }
     return res;
   }
-  form(url, fields) {
+  form(url, fields, origin = DESK) {
     return this.go(url, {
       method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: origin },
       body: new URLSearchParams(fields).toString(),
     });
   }
@@ -177,6 +177,11 @@ async function chatToken(as) {
   const html = await res.text();
   assert.match(html, /Let Test chat control your agents/);
   const handle = html.match(/name="handle" value="([^"]+)"/)[1];
+  // A form sent from another site is refused.
+  const forged = await new Browser().form(`${DESK}/authorize`, { handle, decision: "approve" }, "https://evil.example");
+  assert.match(await forged.text(), /didn&#39;t come from this page|didn't come from this page/);
+  // The chat sign-in needs no browser cookies, since some chat apps' sign-in windows don't keep them.
+  browser.cookies.clear();
   res = await browser.form(`${DESK}/authorize`, { handle, decision: "approve" });
   res = await browser.go(res.headers.get("location")); // stand-in GitHub
   res = await browser.go(res.headers.get("location")); // front desk callback
