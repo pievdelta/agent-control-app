@@ -216,11 +216,15 @@ document.getElementById("pause-all").onclick = async () => {
 
 async function checkForAppUpdate() {
   const tauri = window.__TAURI__;
+  const status = document.getElementById("update-status");
+  status.textContent = "Checking for updates…";
   let available = null;
   try {
     available = await tauri.core.invoke("app_update_check");
+    status.textContent = available ? "" : "You have the newest version.";
   } catch (error) {
-    return; // no connection right now; try again later
+    status.textContent = `Couldn't check for updates: ${error}`;
+    return;
   }
   const box = document.getElementById("app-update");
   const installButton = document.getElementById("app-update-button");
@@ -249,6 +253,7 @@ async function checkForAppUpdate() {
 async function setup() {
   const tauri = window.__TAURI__;
   tauri.core.invoke("app_version").then((v) => { document.getElementById("version").textContent = `Version ${v}`; });
+  document.getElementById("check-updates").onclick = checkForAppUpdate;
   checkForAppUpdate();
   setInterval(checkForAppUpdate, 6 * 60 * 60 * 1000);
   tauri.event.listen("update-progress", (event) => {

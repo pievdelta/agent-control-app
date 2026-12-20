@@ -1,3 +1,4 @@
+[hidden] { display: none !important; }
 :root {
   color-scheme: light dark;
   --bg: #f6f7f9; --card: #ffffff; --text: #1b1f24; --muted: #5d6673; --line: #e3e6ea;
@@ -57,3 +58,5 @@ footer input { vertical-align: middle; margin-right: 6px; }
 .notice.update { display: flex; align-items: center; justify-content: space-between; gap: 12px;
   background: var(--working-bg); color: var(--working); }
 footer { display: flex; justify-content: space-between; align-items: center; }
+.footer-right { display: flex; align-items: center; gap: 10px; }
+.link-button { font: inherit; font-size: 13px; background: none; border: none; color: var(--idle); cursor: pointer; padding: 0; text-decoration: underline; }
