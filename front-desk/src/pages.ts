@@ -10,22 +10,41 @@ const STYLE = `
   input[type=text]{font-size:1.4rem;letter-spacing:.15em;text-transform:uppercase;padding:.5rem .7rem;width:12rem;border:1px solid #c5cad6;border-radius:8px}
   button{font-size:1rem;padding:.6rem 1.1rem;border-radius:8px;border:1px solid #c5cad6;background:#fff;cursor:pointer;margin-right:.5rem}
   button.primary{background:#2f5bea;border-color:#2f5bea;color:#fff}
+  button:disabled{opacity:.65;cursor:default}
   .muted{color:#5b6475;font-size:.9rem}
 `;
 
 const SECURITY_HEADERS: Record<string, string> = {
   "Content-Type": "text/html; charset=utf-8",
-  "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self' https://github.com; frame-ancestors 'none'",
   "X-Frame-Options": "DENY",
   "Cache-Control": "no-store",
   "Referrer-Policy": "same-origin",
 };
 
+// One press of a button sends the form. The button then says it's working, and further
+// presses do nothing, because each new press would cancel the page that's already loading.
+const ONE_PRESS = `document.querySelectorAll("form").forEach(function (form) {
+  form.addEventListener("submit", function (event) {
+    if (form.dataset.sent) { event.preventDefault(); return; }
+    form.dataset.sent = "1";
+    var pressed = event.submitter;
+    setTimeout(function () {
+      form.querySelectorAll("button").forEach(function (b) { b.disabled = true; });
+      if (pressed && pressed.classList.contains("primary")) pressed.textContent = "Opening GitHub…";
+    }, 0);
+  });
+});`;
+
 export function page(title: string, body: string, status = 200, extra?: Headers): Response {
   const headers = new Headers(SECURITY_HEADERS);
+  const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
+  headers.set(
+    "Content-Security-Policy",
+    `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self' https://github.com; frame-ancestors 'none'`,
+  );
   extra?.forEach((value, key) => headers.append(key, value));
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escapeHtml(title)}</title><style>${STYLE}</style><body><div class="card">${body}</div></body></html>`;
+<title>${escapeHtml(title)}</title><style>${STYLE}</style><body><div class="card">${body}</div><script nonce="${nonce}">${ONE_PRESS}</script></body></html>`;
   return new Response(html, { status, headers });
 }
 

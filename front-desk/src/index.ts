@@ -89,9 +89,18 @@ function sentFromHere(request: Request): boolean {
 
 const CONSENT_LIFETIME_MS = 30 * 60 * 1000;
 
-async function hmacKey(env: Env): Promise<CryptoKey> {
-  const secret = await desk(env).signingKey();
-  return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+// Kept in memory once read, so pressing Continue doesn't wait on storage for it.
+let cachedKey: Promise<CryptoKey> | null = null;
+
+function hmacKey(env: Env): Promise<CryptoKey> {
+  cachedKey ??= desk(env)
+    .signingKey()
+    .then((secret) => crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]))
+    .catch((error) => {
+      cachedKey = null;
+      throw error;
+    });
+  return cachedKey;
 }
 
 function b64(bytes: Uint8Array): string {
