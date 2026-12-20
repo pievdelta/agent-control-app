@@ -250,8 +250,78 @@ async function checkForAppUpdate() {
   }
 }
 
+function showTab(name) {
+  const projects = name === "projects";
+  document.getElementById("tab-agents").classList.toggle("active", !projects);
+  document.getElementById("tab-projects").classList.toggle("active", projects);
+  document.getElementById("workers").hidden = projects;
+  document.getElementById("pause-all").hidden = projects;
+  document.getElementById("projects").hidden = !projects;
+  if (projects) loadProjects();
+}
+
+async function loadProjects() {
+  const tauri = window.__TAURI__;
+  const loading = document.getElementById("projects-loading");
+  const body = document.getElementById("projects-body");
+  loading.hidden = false;
+  loading.textContent = "Looking up your repositories…";
+  body.hidden = true;
+  let info;
+  try {
+    info = await tauri.core.invoke("projects_info");
+  } catch (error) {
+    loading.textContent = `Couldn't look up your repositories: ${error}`;
+    return;
+  }
+  document.getElementById("story-repo").textContent = info.story_repo
+    ? `Works on ${info.story_repo}. They're built around that one repository, so choosing others for them comes later.`
+    : "Works on one repository. They're built around it, so choosing others for them comes later.";
+  const note = document.getElementById("claude-note");
+  const list = document.getElementById("repo-list");
+  const save = document.getElementById("save-projects");
+  const claude = info.claude;
+  if (!claude.installed) {
+    note.hidden = false;
+    note.textContent = "Claude isn't set up on this computer.";
+    list.replaceChildren();
+    save.hidden = true;
+  } else {
+    note.hidden = claude.supported;
+    note.textContent = "Claude needs an update before it uses this list. Press Update in the Claude group on the Agents tab, then come back.";
+    const chosen = new Set(claude.chosen || claude.defaults);
+    const names = [...new Set([...claude.available, ...claude.defaults, ...(claude.chosen || [])])].sort((a, b) => a.localeCompare(b));
+    list.replaceChildren(...names.map((name) => {
+      const label = element("label");
+      const box = element("input");
+      box.type = "checkbox";
+      box.value = name;
+      box.checked = chosen.has(name);
+      label.append(box, document.createTextNode(name));
+      return label;
+    }));
+    save.hidden = false;
+    save.onclick = async () => {
+      const repos = [...list.querySelectorAll("input:checked")].map((b) => b.value);
+      save.disabled = true;
+      try {
+        const saved = await tauri.core.invoke("save_claude_projects", { repos });
+        show("good", saved.length ? `Saved. Claude works on ${saved.length} ${saved.length === 1 ? "repository" : "repositories"}.` : "Saved. Claude won't fix issues in any repository until you tick one.");
+      } catch (error) {
+        show("bad", `Couldn't save that: ${error}`);
+      } finally {
+        save.disabled = false;
+      }
+    };
+  }
+  loading.hidden = true;
+  body.hidden = false;
+}
+
 async function setup() {
   const tauri = window.__TAURI__;
+  document.getElementById("tab-agents").onclick = () => showTab("agents");
+  document.getElementById("tab-projects").onclick = () => showTab("projects");
   tauri.core.invoke("app_version").then((v) => { document.getElementById("version").textContent = `Version ${v}`; });
   document.getElementById("check-updates").onclick = checkForAppUpdate;
   checkForAppUpdate();

@@ -21,7 +21,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-      - name: Status reader tests
-        run: python3 -I tests/test_agent_status.py
+      - name: Helper script tests
+        run: |
+          python3 -I tests/test_agent_status.py
+          python3 -I tests/test_projects.py
       - name: App tests
         run: cargo test --manifest-path src-tauri/Cargo.toml

@@ -60,3 +60,12 @@ footer input { vertical-align: middle; margin-right: 6px; }
 footer { display: flex; justify-content: space-between; align-items: center; }
 .footer-right { display: flex; align-items: center; gap: 10px; }
 .link-button { font: inherit; font-size: 13px; background: none; border: none; color: var(--idle); cursor: pointer; padding: 0; text-decoration: underline; }
+.tabs { display: flex; gap: 4px; margin-bottom: 6px; }
+.tab { font: inherit; font-size: 22px; font-weight: 700; background: none; border: none; color: var(--muted);
+  padding: 0 10px 0 0; cursor: pointer; }
+.tab.active { color: var(--text); }
+#projects h2 { font-size: 16px; margin: 22px 0 4px; }
+#projects code { font-size: 13px; background: var(--card); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+.repo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.repo-list label { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
+.repo-list input { margin-right: 8px; }
