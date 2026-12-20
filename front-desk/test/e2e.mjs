@@ -180,9 +180,20 @@ async function chatToken(as) {
   // A form sent from another site is refused.
   const forged = await new Browser().form(`${DESK}/authorize`, { handle, decision: "approve" }, "https://evil.example");
   assert.match(await forged.text(), /didn&#39;t come from this page|didn't come from this page/);
+  const forgedSite = await new Browser().go(`${DESK}/authorize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "null", "Sec-Fetch-Site": "cross-site" },
+    body: new URLSearchParams({ handle, decision: "approve" }).toString(),
+  });
+  assert.match(await forgedSite.text(), /didn&#39;t come from this page|didn't come from this page/);
   // The chat sign-in needs no browser cookies, since some chat apps' sign-in windows don't keep them.
+  // Browsers can send Origin "null" for a form on the page itself; Sec-Fetch-Site still says same-origin.
   browser.cookies.clear();
-  res = await browser.form(`${DESK}/authorize`, { handle, decision: "approve" });
+  res = await browser.go(`${DESK}/authorize`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "null", "Sec-Fetch-Site": "same-origin" },
+    body: new URLSearchParams({ handle, decision: "approve" }).toString(),
+  });
   res = await browser.go(res.headers.get("location")); // stand-in GitHub
   res = await browser.go(res.headers.get("location")); // front desk callback
   const back = new URL(res.headers.get("location"));
