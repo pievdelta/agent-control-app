@@ -31,7 +31,7 @@ function desk(env: Env) {
 }
 
 function ready(env: Env): boolean {
-  return !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.ALLOWED_GITHUB_LOGIN);
+  return !!(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim() && env.ALLOWED_GITHUB_LOGIN?.trim());
 }
 
 function json(value: unknown, status = 200): Response {

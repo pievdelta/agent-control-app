@@ -108,7 +108,7 @@ export async function sha256Hex(text: string): Promise<string> {
 }
 
 export function sameLogin(a: string | undefined, b: string | undefined): boolean {
-  return !!a && !!b && a.toLowerCase() === b.toLowerCase();
+  return !!a?.trim() && !!b?.trim() && a.trim().toLowerCase() === b.trim().toLowerCase();
 }
 
 export function escapeHtml(value: string): string {

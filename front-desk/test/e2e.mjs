@@ -35,7 +35,7 @@ function startGithub() {
         let body = "";
         req.on("data", (c) => (body += c));
         req.on("end", () => {
-          const data = JSON.parse(body);
+          const data = Object.fromEntries(new URLSearchParams(body));
           assert.ok(data.code_verifier, "PKCE verifier is sent");
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ access_token: `token:${data.code.replace("code-for-", "")}` }));

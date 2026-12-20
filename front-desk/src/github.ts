@@ -39,14 +39,15 @@ export type LoginResult = { login: string; id: number } | { failed: string };
 export async function githubLogin(env: GithubEnv, code: string, redirectUri: string, verifier: string): Promise<LoginResult> {
   const tokenResponse = await fetch(`${web(env)}/login/oauth/access_token`, {
     method: "POST",
-    headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": UA },
-    body: JSON.stringify({
-      client_id: env.GITHUB_CLIENT_ID,
-      client_secret: env.GITHUB_CLIENT_SECRET,
+    // GitHub's documented form: a form-encoded body, with the answer asked for as JSON.
+    headers: { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded", "User-Agent": UA },
+    body: new URLSearchParams({
+      client_id: env.GITHUB_CLIENT_ID.trim(),
+      client_secret: env.GITHUB_CLIENT_SECRET.trim(),
       code,
       redirect_uri: redirectUri,
       code_verifier: verifier,
-    }),
+    }).toString(),
   });
   if (!tokenResponse.ok) return { failed: `GitHub refused the sign-in code (HTTP ${tokenResponse.status}).` };
   const answer = (await tokenResponse.json().catch(() => ({}))) as { access_token?: string; error?: string };
@@ -54,7 +55,7 @@ export async function githubLogin(env: GithubEnv, code: string, redirectUri: str
   if (!token) return { failed: `GitHub refused the sign-in code (${String(answer.error ?? "no reason given").slice(0, 60)}).` };
   try {
     const userResponse = await fetch(`${api(env)}/user`, {
-      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": UA },
+      headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": UA },
     });
     if (!userResponse.ok) return { failed: `GitHub didn't say who is signed in (HTTP ${userResponse.status}).` };
     const user = (await userResponse.json()) as { login?: string; id?: number };
