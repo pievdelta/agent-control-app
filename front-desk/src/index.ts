@@ -31,7 +31,7 @@ function desk(env: Env) {
 }
 
 function ready(env: Env): boolean {
-  return !!(env.GITHUB_CLIENT_ID && env.GITHUB_CLIENT_SECRET && env.ALLOWED_GITHUB_LOGIN);
+  return !!(env.GITHUB_CLIENT_ID?.trim() && env.GITHUB_CLIENT_SECRET?.trim() && env.ALLOWED_GITHUB_LOGIN?.trim());
 }
 
 function json(value: unknown, status = 200): Response {
@@ -124,7 +124,8 @@ async function mcpCallback(request: Request, env: Env): Promise<Response> {
     return redirect(authorizationErrorRedirect(original, "access_denied"), headers);
   }
   const user = await githubLogin(env, code, `${url.origin}/callback`, data.verifier);
-  if (!user || !sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
+  if ("failed" in user) return redirect(authorizationErrorRedirect(original, "access_denied", user.failed), headers);
+  if (!sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
     return redirect(authorizationErrorRedirect(original, "access_denied", "Only the owner's GitHub account can connect."), headers);
   }
   const client = await oauth.lookupClient(original.clientId);
@@ -161,8 +162,9 @@ async function pairCallback(request: Request, env: Env): Promise<Response> {
     return messagePage("Not connected", "This sign-in didn't finish. Start again from the Agent Control app.", false, clear);
   }
   const user = await githubLogin(env, code, `${url.origin}/callback`, verifier);
-  if (!user || !sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
-    return messagePage("Not connected", "Only the owner's GitHub account can connect a computer.", false, clear);
+  if ("failed" in user) return messagePage("Not connected", `${user.failed} Press Get a new code in the app to try again.`, false, clear);
+  if (!sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
+    return messagePage("Not connected", `GitHub says you're signed in as ${user.login}, and only the owner's GitHub account can connect a computer.`, false, clear);
   }
   const finished = await desk(env).pairFinishLogin(state, nonce);
   if ("error" in finished) return messagePage("Not connected", finished.error, false, clear);

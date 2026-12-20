@@ -35,7 +35,7 @@ function startGithub() {
         let body = "";
         req.on("data", (c) => (body += c));
         req.on("end", () => {
-          const data = JSON.parse(body);
+          const data = Object.fromEntries(new URLSearchParams(body));
           assert.ok(data.code_verifier, "PKCE verifier is sent");
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ access_token: `token:${data.code.replace("code-for-", "")}` }));
@@ -128,7 +128,7 @@ let appToken;
 
 test("a wrong GitHub account can't connect a computer", async () => {
   const { page, poll } = await pair("someone-else");
-  assert.match(page, /Only the owner/);
+  assert.match(page, /signed in as someone-else, and only the owner/);
   assert.equal(poll.status, "waiting");
 });
 
