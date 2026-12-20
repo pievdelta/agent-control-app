@@ -1,0 +1,33 @@
+name: Check front desk sign-in settings
+# Asks GitHub whether the front desk's sign-in keys are right, without signing anyone in.
+# Prints only yes or no answers, never the keys. Manual only; deploys nothing.
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CLIENT_ID: ${{ secrets.FRONT_DESK_GITHUB_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.FRONT_DESK_GITHUB_CLIENT_SECRET }}
+    steps:
+      - name: Check the keys with GitHub
+        run: |
+          node -e '
+            const id = process.env.CLIENT_ID || "", secret = process.env.CLIENT_SECRET || "";
+            console.log("Client ID is set:", id.length > 0, "| has extra spaces or line breaks:", id !== id.trim());
+            console.log("Client secret is set:", secret.length > 0, "| has extra spaces or line breaks:", secret !== secret.trim(), "| length:", secret.length);
+            fetch("https://github.com/login/oauth/access_token", {
+              method: "POST",
+              headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": "agent-control-check" },
+              body: JSON.stringify({ client_id: id, client_secret: secret, code: "not-a-real-code" }),
+            }).then(r => r.json()).then(j => {
+              const e = j.error || "none";
+              console.log("GitHub answered:", e);
+              if (e === "bad_verification_code") console.log("RESULT: the Client ID and secret are right.");
+              else if (e === "incorrect_client_credentials") console.log("RESULT: GitHub does not accept this Client ID and secret together.");
+              else console.log("RESULT: unexpected answer.");
+            });
+          '
