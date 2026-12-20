@@ -33,8 +33,10 @@ export function githubAuthorizeUrl(env: GithubEnv, redirectUri: string, state: s
   return url.toString();
 }
 
-/** Trades GitHub's code for the signed-in login, then drops the key. Returns null when anything fails. */
-export async function githubLogin(env: GithubEnv, code: string, redirectUri: string, verifier: string): Promise<{ login: string; id: number } | null> {
+export type LoginResult = { login: string; id: number } | { failed: string };
+
+/** Trades GitHub's code for the signed-in login, then drops the key. Says which step failed, if one did. */
+export async function githubLogin(env: GithubEnv, code: string, redirectUri: string, verifier: string): Promise<LoginResult> {
   const tokenResponse = await fetch(`${web(env)}/login/oauth/access_token`, {
     method: "POST",
     headers: { Accept: "application/json", "Content-Type": "application/json", "User-Agent": UA },
@@ -46,16 +48,17 @@ export async function githubLogin(env: GithubEnv, code: string, redirectUri: str
       code_verifier: verifier,
     }),
   });
-  if (!tokenResponse.ok) return null;
-  const token = ((await tokenResponse.json()) as { access_token?: string }).access_token;
-  if (!token) return null;
+  if (!tokenResponse.ok) return { failed: `GitHub refused the sign-in code (HTTP ${tokenResponse.status}).` };
+  const answer = (await tokenResponse.json().catch(() => ({}))) as { access_token?: string; error?: string };
+  const token = answer.access_token;
+  if (!token) return { failed: `GitHub refused the sign-in code (${String(answer.error ?? "no reason given").slice(0, 60)}).` };
   try {
     const userResponse = await fetch(`${api(env)}/user`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": UA },
     });
-    if (!userResponse.ok) return null;
+    if (!userResponse.ok) return { failed: `GitHub didn't say who is signed in (HTTP ${userResponse.status}).` };
     const user = (await userResponse.json()) as { login?: string; id?: number };
-    return user.login && user.id ? { login: user.login, id: user.id } : null;
+    return user.login && user.id ? { login: user.login, id: user.id } : { failed: "GitHub didn't say who is signed in." };
   } finally {
     // Best effort: tell GitHub to forget the key, since nothing else needs it.
     await fetch(`${api(env)}/applications/${env.GITHUB_CLIENT_ID}/token`, {

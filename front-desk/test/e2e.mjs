@@ -128,7 +128,7 @@ let appToken;
 
 test("a wrong GitHub account can't connect a computer", async () => {
   const { page, poll } = await pair("someone-else");
-  assert.match(page, /Only the owner/);
+  assert.match(page, /signed in as someone-else, and only the owner/);
   assert.equal(poll.status, "waiting");
 });
 
