@@ -76,9 +76,12 @@ const mcpHandler = {
 // A forged approval from another site is refused by checking where the form was sent from.
 
 function sentFromHere(request: Request): boolean {
+  // Browsers mark where a form came from with Sec-Fetch-Site. Origin can read "null" for
+  // a form on this very page, depending on the page's referrer setting, so it's the fallback.
+  const site = request.headers.get("Sec-Fetch-Site");
+  if (site) return site === "same-origin";
   const origin = request.headers.get("Origin");
-  if (origin) return origin === new URL(request.url).origin;
-  return request.headers.get("Sec-Fetch-Site") === "same-origin";
+  return !!origin && origin === new URL(request.url).origin;
 }
 
 async function authorizeGet(request: Request, env: Env): Promise<Response> {
