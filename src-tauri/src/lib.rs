@@ -1,6 +1,7 @@
 mod actions;
 mod agents;
 mod frontdesk;
+mod notes;
 mod projects;
 mod selfupdate;
 mod update;

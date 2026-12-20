@@ -8,7 +8,7 @@ type DeskStub = DurableObjectStub<Desk>;
 const INSTRUCTIONS = `This server controls the owner's development agents through the Agent Control app on their computer.
 Agents: "story-team" (Codex and Antigravity, who build and review stories together) and "claude" (the Claude agent).
 Every change goes on a to-do list that the computer picks up within about 10 seconds while it's on.
-Read get_agent_status first. Use the shared notes to keep context that other chats (Claude, ChatGPT, Gemini) should see.
+Read get_agent_status first. Use the shared notes to keep context that other chats (Claude, ChatGPT, Gemini) and the coding agents should see: the computer copies them to the agents within about a minute, and every agent reads them before its next story.
 Only the actions listed in each tool exist. There is no way to run other commands.`;
 
 function text(value: unknown) {
@@ -162,7 +162,9 @@ export function buildServer(desk: DeskStub, by: string): McpServer {
     "add_shared_note",
     {
       title: "Add a shared note",
-      description: "Save a note that every chat controlling these agents can read later. Only save what the owner said or decided.",
+      description:
+        "Save a note that every chat controlling these agents, and every coding agent (Codex, Antigravity, Claude), reads. " +
+        "The agents see it before their next story. Only save what the owner said or decided. Up to 2000 characters per note.",
       inputSchema: z.object({ text: z.string().min(1).max(MAX_NOTE_LENGTH) }),
     },
     async ({ text: note }) => {

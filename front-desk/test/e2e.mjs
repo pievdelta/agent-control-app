@@ -292,6 +292,17 @@ test("a chat signed in as the owner can read status and control agents", async (
   assert.match(await callTool(access_token, "add_shared_note", { text: "Ship the booking page first." }), /Saved as note #1/);
   assert.match(await callTool(access_token, "read_shared_notes"), /Ship the booking page first/);
   assert.match(await callTool(access_token, "get_recent_actions"), /Pause the Claude agent: done/);
+
+  // The computer gets the notes to hand to the agents, and only again once they change.
+  const first = await (await post("/app/sync", {}, appToken)).json();
+  assert.equal(first.notes.length, 1);
+  assert.equal(first.notes[0].text, "Ship the booking page first.");
+  const same = await (await post("/app/sync", { notes_version: first.notes_version }, appToken)).json();
+  assert.equal(same.notes, undefined);
+  await callTool(access_token, "remove_shared_note", { id: 1 });
+  const after = await (await post("/app/sync", { notes_version: first.notes_version }, appToken)).json();
+  assert.deepEqual(after.notes, []);
+  assert.notEqual(after.notes_version, first.notes_version);
 });
 
 test("the MCP endpoint needs a sign-in", async () => {
