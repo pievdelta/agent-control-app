@@ -10,7 +10,7 @@
     "windows": [
       {
         "label": "main",
-        "url": "index.html?v=0.4.1",
+        "url": "index.html?v=0.4.2",
         "title": "Agent Control",
         "width": 900,
         "height": 700,
