@@ -1,0 +1,16 @@
+{
+  // The front desk for Agent Control. Deployed by .github/workflows/front-desk.yml.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "agent-control-front-desk",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [{ "name": "DESK", "class_name": "Desk" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Desk"] }],
+  // No id: wrangler creates this storage on the first deploy and reuses it after.
+  "kv_namespaces": [{ "binding": "OAUTH_KV" }],
+  "observability": { "enabled": true }
+}

@@ -1,5 +1,6 @@
 mod actions;
 mod agents;
+mod frontdesk;
 mod projects;
 mod selfupdate;
 mod update;
@@ -12,6 +13,7 @@ use tauri::{
     AppHandle, Emitter, Manager, State, WindowEvent,
 };
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
+use tauri_plugin_opener::OpenerExt;
 
 #[derive(Default)]
 struct Demo(Mutex<agents::DemoState>);
@@ -148,6 +150,37 @@ async fn save_claude_projects(repos: Vec<String>) -> Result<Vec<String>, String>
 }
 
 #[tauri::command]
+fn frontdesk_info(desk: State<'_, frontdesk::FrontDesk>) -> frontdesk::Info {
+    desk.info()
+}
+
+#[tauri::command]
+fn frontdesk_set_url(desk: State<'_, frontdesk::FrontDesk>, url: String) -> Result<String, String> {
+    desk.set_url(&url)
+}
+
+/// Gets a code from the front desk and opens its pairing page in the browser.
+#[tauri::command]
+async fn frontdesk_connect(app: AppHandle) -> Result<frontdesk::Pairing, String> {
+    let desk = app.state::<frontdesk::FrontDesk>().inner().clone();
+    let pairing = tauri::async_runtime::spawn_blocking(move || desk.start_pairing()).await.map_err(|e| e.to_string())??;
+    let _ = app.opener().open_url(&pairing.verify_url, None::<&str>);
+    Ok(pairing)
+}
+
+#[tauri::command]
+fn frontdesk_open_page(app: AppHandle, desk: State<'_, frontdesk::FrontDesk>) -> Result<(), String> {
+    let page = desk.pairing_page().ok_or("Press Connect first.")?;
+    app.opener().open_url(&page, None::<&str>).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn frontdesk_disconnect(app: AppHandle) -> Result<(), String> {
+    let desk = app.state::<frontdesk::FrontDesk>().inner().clone();
+    tauri::async_runtime::spawn_blocking(move || desk.disconnect()).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 fn autostart_enabled(app: AppHandle) -> bool {
     app.autolaunch().is_enabled().unwrap_or(false)
 }
@@ -183,8 +216,13 @@ pub fn run() {
     tauri::Builder::default()
         .manage(Demo::default())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--background"])))
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             first_run_autostart(app.handle());
+            // Chat control: check in with the front desk in the background, once it's set up.
+            let desk = frontdesk::FrontDesk::new(app.path().app_config_dir()?, app.package_info().version.to_string());
+            app.manage(desk.clone());
+            std::thread::spawn(move || desk.run_forever());
             // Started by "start when I sign in": stay in the tray instead of opening the window.
             if std::env::args().any(|a| a == "--background") {
                 if let Some(window) = app.get_webview_window("main") {
@@ -227,7 +265,12 @@ pub fn run() {
             app_update_install,
             app_version,
             projects_info,
-            save_claude_projects
+            save_claude_projects,
+            frontdesk_info,
+            frontdesk_set_url,
+            frontdesk_connect,
+            frontdesk_open_page,
+            frontdesk_disconnect
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Control");

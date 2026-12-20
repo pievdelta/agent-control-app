@@ -1,0 +1,67 @@
+name: Deploy front desk
+# Puts the front desk (the address AI chats connect to) on Cloudflare.
+# Runs only for changes that reach main, never for pull requests, because it uses secrets.
+on:
+  push:
+    branches: [main]
+    paths:
+      - front-desk/**
+      - .github/workflows/front-desk.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: front-desk-deploy
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: front-desk
+    env:
+      WRANGLER_SEND_METRICS: "false"
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLIENT_ID: ${{ secrets.FRONT_DESK_GITHUB_CLIENT_ID }}
+      CLIENT_SECRET: ${{ secrets.FRONT_DESK_GITHUB_CLIENT_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front-desk/package-lock.json
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Check the setup secrets
+        id: setup
+        run: |
+          missing=""
+          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLIENT_ID CLIENT_SECRET; do
+            if [ -z "${!name}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice::The front desk isn't deployed yet. Missing setup secrets:$missing"
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Deploy
+        if: steps.setup.outputs.ready == 'true'
+        # Output goes to a file so the front desk's address stays out of these public logs.
+        run: |
+          if ! npx wrangler deploy --var "ALLOWED_GITHUB_LOGIN:${{ github.repository_owner }}" > ../deploy.log 2>&1; then
+            sed -E 's#[A-Za-z0-9.-]+\.workers\.dev#(address hidden)#g' ../deploy.log | tail -40
+            exit 1
+          fi
+          echo "Deployed."
+      - name: Store the GitHub sign-in settings
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          node -e 'process.stdout.write(JSON.stringify({GITHUB_CLIENT_ID: process.env.CLIENT_ID, GITHUB_CLIENT_SECRET: process.env.CLIENT_SECRET}))' \
+            | npx wrangler secret bulk > ../secret.log 2>&1 \
+            || { sed -E 's#[A-Za-z0-9.-]+\.workers\.dev#(address hidden)#g' ../secret.log | tail -20; exit 1; }
+          echo "Stored."
