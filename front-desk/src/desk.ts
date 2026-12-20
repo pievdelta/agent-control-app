@@ -238,6 +238,11 @@ export class Desk extends DurableObject {
     return { state, nonce, name: (pairing.name as string) || "your computer" };
   }
 
+  /** Whether GitHub's state belongs to a computer's pairing, without using it up. */
+  async isPairLogin(state: string): Promise<boolean> {
+    return this.sql.exec(`SELECT 1 FROM pair_logins WHERE state_hash = ?`, await sha256Hex(state)).toArray().length > 0;
+  }
+
   /** Step 2: back from GitHub, with the right person signed in. Marks the code approved. */
   async pairFinishLogin(state: string, nonce: string): Promise<{ ok: true } | { error: string }> {
     const stateHash = await sha256Hex(state);
