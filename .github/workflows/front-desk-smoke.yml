@@ -1,0 +1,56 @@
+name: Front desk sign-in smoke test
+# Walks the live front desk's chat sign-in up to the hand-off to GitHub, the way a chat app
+# and a browser would. Prints only pass or fail lines, never the address. Manual only.
+on:
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "The front desk's host name, without https://"
+        required: true
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Walk the sign-in
+        env:
+          HOST: ${{ inputs.host }}
+        run: |
+          echo "::add-mask::$HOST"
+          node -e '
+            const base = "https://" + process.env.HOST;
+            const fail = (m) => { console.log("FAIL:", m); process.exit(1); };
+            (async () => {
+              const reg = await (await fetch(base + "/register", { method: "POST", headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ redirect_uris: ["https://example.com/callback"], client_name: "Smoke test", token_endpoint_auth_method: "none" }) })).json();
+              if (!reg.client_id) fail("registration: " + JSON.stringify(reg).slice(0, 200));
+              console.log("PASS: a chat app can register");
+              const u = new URL(base + "/authorize");
+              Object.entries({ response_type: "code", client_id: reg.client_id, redirect_uri: "https://example.com/callback",
+                code_challenge: "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM", code_challenge_method: "S256", state: "s", resource: base + "/mcp" })
+                .forEach(([k, v]) => u.searchParams.set(k, v));
+              const page = await fetch(u, { redirect: "manual" });
+              const html = await page.text();
+              const m = html.match(/name="handle" value="([^"]+)"/);
+              if (!m) fail("consent page " + page.status + ": " + html.replace(/<[^>]+>/g, " ").slice(0, 300));
+              console.log("PASS: the consent page shows");
+              const post = (origin, site) => fetch(u, { method: "POST", redirect: "manual",
+                headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: origin, "Sec-Fetch-Site": site },
+                body: new URLSearchParams({ handle: m[1].replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n)), decision: "approve" }).toString() });
+              for (const [origin, site] of [["null", "same-origin"], [base, "same-origin"]]) {
+                const r = await post(origin, site);
+                const loc = r.headers.get("location") || "";
+                if (r.status !== 302 || !loc.startsWith("https://github.com/login/oauth/authorize")) {
+                  fail("Continue (" + origin.replace(base, "same address") + "): " + r.status + " " + (await r.text()).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 300));
+                }
+                const ru = new URL(loc).searchParams.get("redirect_uri") || "";
+                if (!ru.endsWith("/callback")) fail("GitHub return address does not end in /callback");
+              }
+              console.log("PASS: Continue goes to GitHub, also when pressed twice");
+              const forged = await post("https://evil.example", "cross-site");
+              if (forged.status === 302) fail("a forged approval was accepted");
+              console.log("PASS: a forged approval is refused");
+            })().catch((e) => fail(String(e)));
+          '
