@@ -189,7 +189,14 @@ async function chatToken(as) {
   // The chat sign-in needs no browser cookies, since some chat apps' sign-in windows don't keep them.
   // Browsers can send Origin "null" for a form on the page itself; Sec-Fetch-Site still says same-origin.
   browser.cookies.clear();
-  res = await browser.go(`${DESK}/authorize`, {
+  // A changed page is refused.
+  const tampered = await new Browser().form(`${DESK}/authorize`, { handle: handle.replace(/.$/, (c) => (c === "A" ? "B" : "A")), decision: "approve" });
+  assert.match(await tampered.text(), /can&#39;t be used|can't be used/);
+  // Pressing Continue twice is harmless: the page carries its own sealed details.
+  const twice = await new Browser().form(`${DESK}/authorize`, { handle, decision: "approve" });
+  assert.equal(twice.status, 302);
+  // A browser posts the form back to the page's own address, query string and all.
+  res = await browser.go(auth, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded", Origin: "null", "Sec-Fetch-Site": "same-origin" },
     body: new URLSearchParams({ handle, decision: "approve" }).toString(),

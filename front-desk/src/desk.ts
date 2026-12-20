@@ -284,6 +284,16 @@ export class Desk extends DurableObject {
 
   // ---------- chat sign-in steps in progress ----------
 
+  /** A random key for sealing sign-in pages, made once and kept. */
+  signingKey(): string {
+    let key = this.meta("signing-key");
+    if (!key) {
+      key = toBase64Url(random(32));
+      this.sql.exec(`INSERT OR REPLACE INTO meta (key, value) VALUES ('signing-key', ?)`, key);
+    }
+    return key;
+  }
+
   /** Keeps a sign-in step for 10 minutes and returns the one key that opens it. */
   async putPending(kind: string, data: string): Promise<string> {
     const now = Date.now();
@@ -304,6 +314,16 @@ export class Desk extends DurableObject {
     if (!row) return null;
     this.sql.exec(`DELETE FROM pending WHERE key_hash = ?`, hash);
     return (row.expires_at as number) < Date.now() ? null : (row.data as string);
+  }
+
+  /** Like takePending, but says why nothing was found. */
+  async takePendingWithReason(kind: string, key: string): Promise<{ data: string } | { reason: string }> {
+    if (!key) return { reason: "no key" };
+    const hash = await sha256Hex(key);
+    const row = this.sql.exec(`SELECT * FROM pending WHERE key_hash = ? AND kind = ?`, hash, kind).toArray()[0];
+    if (!row) return { reason: "unknown or used" };
+    this.sql.exec(`DELETE FROM pending WHERE key_hash = ?`, hash);
+    return (row.expires_at as number) < Date.now() ? { reason: "expired" } : { data: row.data as string };
   }
 
   async hasPending(kind: string, key: string): Promise<boolean> {

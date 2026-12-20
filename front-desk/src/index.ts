@@ -84,12 +84,53 @@ function sentFromHere(request: Request): boolean {
   return !!origin && origin === new URL(request.url).origin;
 }
 
+// The consent page carries its own details, sealed with a key only the front desk has, so
+// nothing has to be found again when Continue is pressed, and pressing it twice is harmless.
+
+const CONSENT_LIFETIME_MS = 30 * 60 * 1000;
+
+async function hmacKey(env: Env): Promise<CryptoKey> {
+  const secret = await desk(env).signingKey();
+  return crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
+}
+
+function b64(bytes: Uint8Array): string {
+  return toBase64Url(bytes);
+}
+
+function unb64(text: string): Uint8Array {
+  const plain = atob(text.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((text.length + 3) % 4));
+  return Uint8Array.from(plain, (c) => c.charCodeAt(0));
+}
+
+async function seal(env: Env, kind: string, data: unknown): Promise<string> {
+  const body = b64(new TextEncoder().encode(JSON.stringify({ k: kind, e: Date.now() + CONSENT_LIFETIME_MS, d: data })));
+  const sig = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(env), new TextEncoder().encode(body)));
+  return `${body}.${b64(sig)}`;
+}
+
+async function unseal<T>(env: Env, kind: string, token: string): Promise<{ data: T } | { reason: string }> {
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return { reason: token ? "damaged" : "missing" };
+  let valid = false;
+  try {
+    valid = await crypto.subtle.verify("HMAC", await hmacKey(env), unb64(sig), new TextEncoder().encode(body));
+  } catch {
+    valid = false;
+  }
+  if (!valid) return { reason: "not signed by this front desk" };
+  const parsed = JSON.parse(new TextDecoder().decode(unb64(body))) as { k: string; e: number; d: T };
+  if (parsed.k !== kind) return { reason: "wrong kind" };
+  if (parsed.e < Date.now()) return { reason: "older than 30 minutes" };
+  return { data: parsed.d };
+}
+
 async function authorizeGet(request: Request, env: Env): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER;
   try {
     const authRequest = await oauth.parseAuthRequest(request);
     const details = await oauth.describeConsent(authRequest);
-    const handle = await desk(env).putPending("consent", JSON.stringify(authRequest));
+    const handle = await seal(env, "consent", authRequest);
     return page(`Allow ${details.clientName}?`, consentPage(details, handle));
   } catch (error) {
     if (error instanceof AuthorizationError) {
@@ -102,9 +143,12 @@ async function authorizeGet(request: Request, env: Env): Promise<Response> {
 async function authorizePost(request: Request, env: Env): Promise<Response> {
   if (!sentFromHere(request)) return messagePage("Can't connect", "That approval didn't come from this page. Start again from your chat app.", false);
   const form = await request.formData();
-  const saved = await desk(env).takePending("consent", String(form.get("handle") ?? ""));
-  if (!saved) return messagePage("Can't connect", "This page expired or was already used. Start connecting again from your chat app.", false);
-  const authRequest = JSON.parse(saved) as AuthRequest;
+  const opened = await unseal<AuthRequest>(env, "consent", String(form.get("handle") ?? ""));
+  if ("reason" in opened) {
+    console.log(`consent refused: ${opened.reason}`);
+    return messagePage("Can't connect", `This page can't be used (${opened.reason}). Start connecting again from your chat app.`, false);
+  }
+  const authRequest = opened.data;
   if (form.get("decision") !== "approve") return redirect(authorizationErrorRedirect(authRequest, "access_denied"));
   const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const state = await desk(env).putPending("github", JSON.stringify({ authRequest, verifier }));
@@ -207,10 +251,11 @@ const defaultHandler = {
     // and GitHub Apps. A computer's pairing is told apart by its own cookie and state.
     if (path === "/callback") {
       const state = url.searchParams.get("state") ?? "";
-      const chat = await desk(env).takePending("github", state);
-      if (chat) return mcpCallback(request, env, chat);
       if (state && (await desk(env).isPairLogin(state))) return pairCallback(request, env);
-      return messagePage("Sign-in expired", "This sign-in expired or was already used. Start again from your chat app or the Agent Control app.", false);
+      const chat = await desk(env).takePendingWithReason("github", state);
+      if ("data" in chat) return mcpCallback(request, env, chat.data);
+      console.log(`callback refused: ${chat.reason}`);
+      return messagePage("Sign-in expired", `This sign-in can't be finished (${chat.reason}). Start again from your chat app or the Agent Control app.`, false);
     }
     if (path === "/pair") return request.method === "POST" ? pairPost(request, env) : pairPage();
     return new Response("Not found", { status: 404 });
