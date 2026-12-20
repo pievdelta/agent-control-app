@@ -176,6 +176,9 @@ async function chatToken(as) {
   let res = await browser.go(auth);
   const html = await res.text();
   assert.match(html, /Let Test chat control your agents/);
+  // The page's one-press script is allowed by its own security policy.
+  const nonce = res.headers.get("content-security-policy").match(/'nonce-([^']+)'/)[1];
+  assert.ok(html.includes(`<script nonce="${nonce}">`));
   const handle = html.match(/name="handle" value="([^"]+)"/)[1];
   // A form sent from another site is refused.
   const forged = await new Browser().form(`${DESK}/authorize`, { handle, decision: "approve" }, "https://evil.example");
