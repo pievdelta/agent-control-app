@@ -33,6 +33,15 @@ export interface SyncBody {
   app_version?: string;
   snapshot?: unknown;
   results?: { id: string; ok: boolean; message?: string; data?: unknown }[];
+  /** The notes_version the computer already has; the notes are sent again only when it differs. */
+  notes_version?: string;
+}
+
+export interface SharedNote {
+  id: number;
+  text: string;
+  created_at: number;
+  added_by: string | null;
 }
 
 const PAIR_LIMIT_MS = 15 * 60 * 1000;
@@ -165,7 +174,7 @@ export class Desk extends DurableObject {
 
   // ---------- the computer's check-in ----------
 
-  async sync(token: string, body: SyncBody): Promise<{ jobs: { id: string; kind: string; target: string | null; action: string | null; repos: string[] | null }[]; next_poll_seconds: number } | { error: "unpaired" }> {
+  async sync(token: string, body: SyncBody): Promise<{ jobs: { id: string; kind: string; target: string | null; action: string | null; repos: string[] | null }[]; next_poll_seconds: number; notes_version: string; notes?: SharedNote[] } | { error: "unpaired" }> {
     const row = this.computerRow();
     if (!row || !token || (await sha256Hex(token)) !== row.token_hash) return { error: "unpaired" };
     const now = Date.now();
@@ -193,7 +202,12 @@ export class Desk extends DurableObject {
       .toArray();
     for (const job of jobs) this.sql.exec(`UPDATE jobs SET state = 'sent', sent_at = ? WHERE id = ?`, now, job.id);
     const active = Number(this.meta("activity") ?? 0);
+    // The computer copies the shared notes to where the agents read them before each story.
+    const notesVersion = this.notesVersion();
+    const notes = body.notes_version === notesVersion ? undefined : this.listNotes();
     return {
+      notes_version: notesVersion,
+      ...(notes ? { notes } : {}),
       jobs: jobs.map((j) => ({
         id: j.id as string,
         kind: j.kind as string,
@@ -333,7 +347,16 @@ export class Desk extends DurableObject {
 
   // ---------- shared notes ----------
 
-  listNotes(): { id: number; text: string; created_at: number; added_by: string | null }[] {
+  /**
+   * Changes whenever a note is added or removed. Ids are never reused (AUTOINCREMENT), so an add
+   * always raises the highest id and a removal without an add always lowers the count.
+   */
+  notesVersion(): string {
+    const row = this.sql.exec(`SELECT COUNT(*) AS n, COALESCE(MAX(id), 0) AS top FROM notes`).one();
+    return `${row.n}:${row.top}`;
+  }
+
+  listNotes(): SharedNote[] {
     return this.sql
       .exec(`SELECT id, text, created_at, added_by FROM notes ORDER BY id`)
       .toArray() as never;

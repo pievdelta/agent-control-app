@@ -25,6 +25,7 @@ jobs:
         run: |
           python3 -I tests/test_agent_status.py
           python3 -I tests/test_projects.py
+          python3 -I tests/test_notes.py
       - name: App tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
   front-desk:

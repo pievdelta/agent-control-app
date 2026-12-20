@@ -3,7 +3,7 @@
 //! nothing on this computer is opened to the internet. Requests can only name things on the
 //! fixed lists in `actions`, `update` and `projects`.
 
-use crate::{actions, agents, projects, update};
+use crate::{actions, agents, notes, projects, update};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -316,6 +316,8 @@ impl FrontDesk {
     /// Runs forever in the background: checks in, hands over results and starts new requests.
     pub fn run_forever(self) {
         let mut snapshot_at: Option<Instant> = None;
+        // The shared notes the agents already have; the front desk resends them when they change.
+        let mut notes_version: Option<String> = None;
         loop {
             let (url, token) = {
                 let state = self.lock();
@@ -326,6 +328,9 @@ impl FrontDesk {
                 continue;
             };
             let mut body = json!({ "name": computer_name(), "platform": std::env::consts::OS, "app_version": self.version });
+            if let Some(version) = &notes_version {
+                body["notes_version"] = json!(version);
+            }
             if snapshot_at.map(|t| t.elapsed() >= SNAPSHOT_EVERY).unwrap_or(true) {
                 let snap = if agents::demo_mode() { agents::demo_from(&agents::DemoState::default()) } else { agents::snapshot() };
                 snapshot_at = Some(Instant::now());
@@ -340,6 +345,13 @@ impl FrontDesk {
                         let mut state = self.lock();
                         state.last_ok = Some(Instant::now());
                         state.problem = None;
+                    }
+                    if let Some(list) = answer.get("notes").and_then(Value::as_array) {
+                        let saved = if agents::demo_mode() { Ok(()) } else { notes::save(list) };
+                        match saved {
+                            Ok(()) => notes_version = answer.get("notes_version").and_then(Value::as_str).map(String::from),
+                            Err(e) => self.lock().problem = Some(e),
+                        }
                     }
                     for job in answer.get("jobs").and_then(Value::as_array).cloned().unwrap_or_default() {
                         if let Ok(job) = serde_json::from_value::<Job>(job) {
