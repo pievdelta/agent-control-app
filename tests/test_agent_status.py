@@ -60,6 +60,13 @@ class StatusReaderTest(unittest.TestCase):
         self.assertEqual(agents["antigravity"]["state"], "working")
         self.assertEqual(agents["antigravity"]["story"], "Show the map")
 
+    def test_stale_antigravity_note_still_idle_while_running(self):
+        root = self.folder("dreamline-agent")
+        (root / "state.json").write_text("{}")
+        (root / "antigravity-review-state.json").write_text(json.dumps({"state": "idle", "reported_at": time.time() - 7200}))
+        self.hold_lock(root / "runner.lock")
+        self.assertEqual(self.read()["antigravity"]["state"], "idle")
+
     def test_paused_wins(self):
         root = self.folder("dreamline-agent")
         (root / "paused").touch()

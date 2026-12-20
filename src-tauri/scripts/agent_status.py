@@ -102,7 +102,11 @@ def main():
             else:
                 value = "idle"
             if agent == "antigravity" and value == "idle":
-                value = heartbeat(DREAMLINE / "antigravity-review-state.json", 1800) or "idle"
+                # Antigravity runs inside the same program as Codex, so while that program
+                # runs it's available. Its own note only adds news when it's busy or stuck.
+                note = heartbeat(DREAMLINE / "antigravity-review-state.json", 1800)
+                if note in {"working", "blocked"}:
+                    value = note
             agents.append({"id": agent, "state": value,
                            "story": story if value == "working" else None})
     else:
