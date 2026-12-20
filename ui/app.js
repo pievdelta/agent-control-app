@@ -250,14 +250,91 @@ async function checkForAppUpdate() {
   }
 }
 
+let chatTimer = null;
+
 function showTab(name) {
-  const projects = name === "projects";
-  document.getElementById("tab-agents").classList.toggle("active", !projects);
-  document.getElementById("tab-projects").classList.toggle("active", projects);
-  document.getElementById("workers").hidden = projects;
-  document.getElementById("pause-all").hidden = projects;
-  document.getElementById("projects").hidden = !projects;
-  if (projects) loadProjects();
+  for (const tab of ["agents", "projects", "chat"]) {
+    document.getElementById(`tab-${tab}`).classList.toggle("active", tab === name);
+  }
+  document.getElementById("workers").hidden = name !== "agents";
+  document.getElementById("pause-all").hidden = name !== "agents";
+  document.getElementById("projects").hidden = name !== "projects";
+  document.getElementById("chat").hidden = name !== "chat";
+  clearInterval(chatTimer);
+  if (name === "projects") loadProjects();
+  if (name === "chat") {
+    loadChat(true);
+    chatTimer = setInterval(() => loadChat(false), 2000);
+  }
+}
+
+function secondsAgo(s) {
+  if (s < 90) return `${s} seconds ago`;
+  return `${Math.round(s / 60)} minutes ago`;
+}
+
+async function loadChat(fillAddress) {
+  const tauri = window.__TAURI__;
+  let info;
+  try {
+    info = await tauri.core.invoke("frontdesk_info");
+  } catch (error) {
+    document.getElementById("desk-state").textContent = `Couldn't read the chat control settings: ${error}`;
+    return;
+  }
+  const address = document.getElementById("desk-url");
+  if (fillAddress) address.value = info.url || "";
+  document.getElementById("desk-mcp").textContent = info.url ? `${info.url}/mcp` : "Save the front desk's address first.";
+  const state = document.getElementById("desk-state");
+  if (info.connected) {
+    const seen = info.last_check_in_secs == null ? "Checking in…" : `Last checked in ${secondsAgo(info.last_check_in_secs)}.`;
+    const busy = info.working_on ? ` Working on ${info.working_on} ${info.working_on === 1 ? "request" : "requests"} from a chat.` : "";
+    state.textContent = info.problem ? `Connected. ${info.problem}` : `Connected. ${seen}${busy}`;
+  } else {
+    state.textContent = info.problem || (info.url ? "Not connected." : "Not connected. Save the front desk's address first.");
+  }
+  const pairing = document.getElementById("desk-pairing");
+  pairing.hidden = !info.pairing;
+  if (info.pairing) document.getElementById("desk-code").textContent = info.pairing.user_code;
+  document.getElementById("desk-connect").hidden = info.connected;
+  document.getElementById("desk-connect").disabled = !info.url;
+  document.getElementById("desk-connect").textContent = info.pairing ? "Get a new code" : "Connect";
+  document.getElementById("desk-disconnect").hidden = !info.connected;
+}
+
+function setupChat() {
+  const tauri = window.__TAURI__;
+  document.getElementById("tab-chat").onclick = () => showTab("chat");
+  document.getElementById("desk-save").onclick = async () => {
+    try {
+      const url = await tauri.core.invoke("frontdesk_set_url", { url: document.getElementById("desk-url").value });
+      document.getElementById("desk-url").value = url;
+      show("good", "Saved the front desk's address.");
+    } catch (error) {
+      show("bad", `${error}`);
+    }
+    loadChat(false);
+  };
+  document.getElementById("desk-connect").onclick = async (event) => {
+    event.target.disabled = true;
+    try {
+      await tauri.core.invoke("frontdesk_connect");
+    } catch (error) {
+      show("bad", `Couldn't start connecting: ${error}`);
+    }
+    loadChat(false);
+  };
+  document.getElementById("desk-open").onclick = () => tauri.core.invoke("frontdesk_open_page").catch((e) => show("bad", `${e}`));
+  document.getElementById("desk-disconnect").onclick = async () => {
+    if (!(await confirmFirst("Disconnect this computer from chat control? Chats won't be able to control the agents until you connect it again."))) return;
+    try {
+      await tauri.core.invoke("frontdesk_disconnect");
+      show("good", "Disconnected from chat control.");
+    } catch (error) {
+      show("bad", `Couldn't disconnect: ${error}`);
+    }
+    loadChat(false);
+  };
 }
 
 async function loadProjects() {
@@ -322,6 +399,7 @@ async function setup() {
   const tauri = window.__TAURI__;
   document.getElementById("tab-agents").onclick = () => showTab("agents");
   document.getElementById("tab-projects").onclick = () => showTab("projects");
+  setupChat();
   tauri.core.invoke("app_version").then((v) => { document.getElementById("version").textContent = `Version ${v}`; });
   document.getElementById("check-updates").onclick = checkForAppUpdate;
   checkForAppUpdate();

@@ -69,3 +69,11 @@ footer { display: flex; justify-content: space-between; align-items: center; }
 .repo-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; margin: 12px 0 16px; }
 .repo-list label { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
 .repo-list input { margin-right: 8px; }
+#chat h2 { font-size: 16px; margin: 22px 0 6px; }
+.row { display: flex; gap: 8px; }
+.row input { flex: 1; font: inherit; padding: 7px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+.pairing { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin: 0 0 12px; }
+.pairing p { margin: 0 0 8px; }
+.code { font: 600 28px/1.2 ui-monospace, Consolas, monospace; letter-spacing: 0.12em; margin: 4px 0 10px; user-select: all; }
+.small-code { font-size: 14px; letter-spacing: 0; font-weight: 500; word-break: break-all; }
+#chat .controls { margin-bottom: 4px; }

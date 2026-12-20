@@ -27,3 +27,25 @@ jobs:
           python3 -I tests/test_projects.py
       - name: App tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
+  front-desk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: front-desk
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: front-desk/package-lock.json
+      - run: npm ci
+      - name: Type check
+        run: npm run check
+      - name: Rule tests
+        run: npm test
+      - name: Sign-in and control test, with a stand-in for GitHub
+        run: npm run test:e2e

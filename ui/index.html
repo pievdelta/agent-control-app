@@ -12,6 +12,7 @@
       <nav class="tabs">
         <button id="tab-agents" class="tab active" type="button">Agents</button>
         <button id="tab-projects" class="tab" type="button">Projects</button>
+        <button id="tab-chat" class="tab" type="button">Chat control</button>
       </nav>
       <p id="where" class="muted">Checking…</p>
     </div>
@@ -38,6 +39,28 @@
       <div id="repo-list" class="repo-list"></div>
       <div class="controls"><button id="save-projects" class="button primary" type="button">Save</button></div>
     </div>
+  </section>
+  <section id="chat" hidden>
+    <p class="muted">Control your agents from Claude, ChatGPT or another AI chat. Chats leave requests at your front desk on Cloudflare, and this app picks them up. Nothing on this computer is opened to the internet.</p>
+    <h2>1. Your front desk's address</h2>
+    <div class="row">
+      <input id="desk-url" type="text" spellcheck="false" autocomplete="off" placeholder="https://agent-control-front-desk.….workers.dev">
+      <button id="desk-save" class="button" type="button">Save</button>
+    </div>
+    <h2>2. Connect this computer</h2>
+    <p id="desk-state" class="muted">Not connected.</p>
+    <div id="desk-pairing" class="pairing" hidden>
+      <p>A page opened in your browser. Sign in with GitHub there and type this code:</p>
+      <p id="desk-code" class="code"></p>
+      <p class="muted small">The page didn't open? <button id="desk-open" class="link-button" type="button">Open it again</button></p>
+    </div>
+    <div class="controls">
+      <button id="desk-connect" class="button primary" type="button">Connect</button>
+      <button id="desk-disconnect" class="button" type="button" hidden>Disconnect</button>
+    </div>
+    <h2>3. Add it to your chat app</h2>
+    <p class="muted">In your chat app, add a custom connector with this address, then sign in with GitHub when it asks:</p>
+    <p id="desk-mcp" class="code small-code">Save the front desk's address first.</p>
   </section>
   <footer>
     <label class="muted small"><input id="autostart" type="checkbox"> Start Agent Control when I sign in</label>
