@@ -11,6 +11,16 @@ use std::io::Read;
 pub const REPO: &str = "pievdelta/agent-control-app";
 const MAX_INSTALLER: u64 = 200 * 1024 * 1024;
 
+/// Uses the computer's own trusted certificates and proxy settings, so the check
+/// works behind antivirus web protection or a proxy that a bundled list wouldn't trust.
+fn agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .try_proxy_from_env(true)
+        .timeout(std::time::Duration::from_secs(60))
+        .user_agent("agent-control-app")
+        .build()
+}
+
 #[derive(Debug, Clone, Serialize, PartialEq)]
 pub struct Available {
     pub version: String,
@@ -69,10 +79,7 @@ fn newer_than_current(body: &str, current: &str) -> Result<Option<Available>, St
 
 pub fn check(current: &str) -> Result<Option<Available>, String> {
     let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
-    let response = ureq::get(&url)
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", "agent-control-app")
-        .call();
+    let response = agent().get(&url).set("Accept", "application/vnd.github+json").call();
     let body = match response {
         Ok(r) => r.into_string().map_err(|e| e.to_string())?,
         Err(ureq::Error::Status(404, _)) => return Ok(None), // no releases yet
@@ -88,7 +95,7 @@ pub fn install(available: &Available) -> Result<(), String> {
     if !url.starts_with(&release_prefix()) {
         return Err("that download isn't from this app's own releases".into());
     }
-    let response = ureq::get(url).set("User-Agent", "agent-control-app").call().map_err(|e| format!("download failed: {e}"))?;
+    let response = agent().get(url).call().map_err(|e| format!("download failed: {e}"))?;
     let mut bytes = Vec::new();
     response.into_reader().take(MAX_INSTALLER).read_to_end(&mut bytes).map_err(|e| format!("download failed: {e}"))?;
     if bytes.len() < 2 || &bytes[..2] != b"MZ" {
@@ -109,6 +116,14 @@ pub fn install(available: &Available) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Talks to GitHub for real; run with `cargo test -- --ignored live`.
+    #[test]
+    #[ignore]
+    fn live_check_finds_a_newer_release() {
+        let found = check("0.0.1").expect("check failed").expect("no release found");
+        assert!(parse_version(&found.version).is_some());
+    }
 
     fn release(tag: &str, assets: &str) -> String {
         format!(r#"{{"tag_name":"{tag}","html_url":"https://github.com/{REPO}/releases/tag/{tag}","draft":false,"prerelease":false,"assets":[{assets}]}}"#)
