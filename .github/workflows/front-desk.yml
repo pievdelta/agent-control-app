@@ -39,15 +39,19 @@ jobs:
       - name: Check the setup secrets
         id: setup
         run: |
-          missing=""
-          for name in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID CLIENT_ID CLIENT_SECRET; do
-            if [ -z "${!name}" ]; then missing="$missing $name"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::notice::The front desk isn't deployed yet. Missing setup secrets:$missing"
+          # The Cloudflare secrets are enough to put the front desk online. It refuses every
+          # sign-in until the GitHub sign-in settings are added too.
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::The front desk isn't deployed yet. Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          if [ -z "$CLIENT_ID" ] || [ -z "$CLIENT_SECRET" ]; then
+            echo "::notice::Sign-in isn't set up yet. Add FRONT_DESK_GITHUB_CLIENT_ID and FRONT_DESK_GITHUB_CLIENT_SECRET."
+            echo "signin=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "signin=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Deploy
         if: steps.setup.outputs.ready == 'true'
@@ -59,7 +63,7 @@ jobs:
           fi
           echo "Deployed."
       - name: Store the GitHub sign-in settings
-        if: steps.setup.outputs.ready == 'true'
+        if: steps.setup.outputs.ready == 'true' && steps.setup.outputs.signin == 'true'
         run: |
           node -e 'process.stdout.write(JSON.stringify({GITHUB_CLIENT_ID: process.env.CLIENT_ID, GITHUB_CLIENT_SECRET: process.env.CLIENT_SECRET}))' \
             | npx wrangler secret bulk > ../secret.log 2>&1 \
