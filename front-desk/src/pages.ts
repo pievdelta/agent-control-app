@@ -40,7 +40,10 @@ export function page(title: string, body: string, status = 200, extra?: Headers)
   const nonce = btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(16))));
   headers.set(
     "Content-Security-Policy",
-    `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; form-action 'self' https://github.com; frame-ancestors 'none'`,
+    // No form-action rule: browsers apply it to every redirect after the form is sent, and
+    // when GitHub remembers the approval it sends the browser straight on to the chat app's
+    // own address, which such a rule would block, leaving the page stuck.
+    `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; base-uri 'none'; frame-ancestors 'none'`,
   );
   extra?.forEach((value, key) => headers.append(key, value));
   const html = `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
