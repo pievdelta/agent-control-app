@@ -177,7 +177,11 @@ async function chatToken(as) {
   const html = await res.text();
   assert.match(html, /Let Test chat control your agents/);
   // The page's one-press script is allowed by its own security policy.
-  const nonce = res.headers.get("content-security-policy").match(/'nonce-([^']+)'/)[1];
+  const csp = res.headers.get("content-security-policy");
+  const nonce = csp.match(/'nonce-([^']+)'/)[1];
+  // A form-action rule would block the redirect chain back to the chat app when GitHub
+  // already remembers the approval.
+  assert.ok(!csp.includes("form-action"), "no form-action rule");
   assert.ok(html.includes(`<script nonce="${nonce}">`));
   const handle = html.match(/name="handle" value="([^"]+)"/)[1];
   // A form sent from another site is refused.
