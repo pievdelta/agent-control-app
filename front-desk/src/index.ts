@@ -98,7 +98,7 @@ async function authorizePost(request: Request, env: Env): Promise<Response> {
     const approved = await oauth.approveConsent(request, handle);
     const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
     const { state, headers } = await oauth.beginUpstream(approved.request, { data: { verifier }, headers: approved.headers });
-    const callback = `${new URL(request.url).origin}/callback/mcp`;
+    const callback = `${new URL(request.url).origin}/callback`;
     return redirect(githubAuthorizeUrl(env, callback, state, await pkceChallenge(verifier)), headers);
   } catch (error) {
     if (error instanceof AuthorizationError) {
@@ -123,7 +123,7 @@ async function mcpCallback(request: Request, env: Env): Promise<Response> {
   if (url.searchParams.get("error") || !code) {
     return redirect(authorizationErrorRedirect(original, "access_denied"), headers);
   }
-  const user = await githubLogin(env, code, `${url.origin}/callback/mcp`, data.verifier);
+  const user = await githubLogin(env, code, `${url.origin}/callback`, data.verifier);
   if (!user || !sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
     return redirect(authorizationErrorRedirect(original, "access_denied", "Only the owner's GitHub account can connect."), headers);
   }
@@ -145,7 +145,7 @@ async function pairPost(request: Request, env: Env): Promise<Response> {
   const verifier = toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
   const headers = new Headers();
   headers.append("Set-Cookie", `${PAIR_COOKIE}=${begun.nonce}.${verifier}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=600`);
-  const callback = `${new URL(request.url).origin}/callback/pair`;
+  const callback = `${new URL(request.url).origin}/callback`;
   return redirect(githubAuthorizeUrl(env, callback, begun.state, await pkceChallenge(verifier)), headers);
 }
 
@@ -160,7 +160,7 @@ async function pairCallback(request: Request, env: Env): Promise<Response> {
   if (!nonce || !verifier || !state || !code) {
     return messagePage("Not connected", "This sign-in didn't finish. Start again from the Agent Control app.", false, clear);
   }
-  const user = await githubLogin(env, code, `${url.origin}/callback/pair`, verifier);
+  const user = await githubLogin(env, code, `${url.origin}/callback`, verifier);
   if (!user || !sameLogin(user.login, env.ALLOWED_GITHUB_LOGIN)) {
     return messagePage("Not connected", "Only the owner's GitHub account can connect a computer.", false, clear);
   }
@@ -207,9 +207,15 @@ const defaultHandler = {
     if (!ready(env)) return messagePage("Not set up yet", "The front desk is waiting for its GitHub sign-in settings.", false);
     if (path.startsWith("/app/")) return appApi(request, env, path);
     if (path === "/authorize") return request.method === "POST" ? authorizePost(request, env) : authorizeGet(request, env);
-    if (path === "/callback/mcp") return mcpCallback(request, env);
+    // GitHub sends both sign-ins back to exactly /callback, which suits both GitHub OAuth Apps
+    // and GitHub Apps. A computer's pairing is told apart by its own cookie and state.
+    if (path === "/callback") {
+      const cookie = readCookie(request.headers.get("Cookie"), PAIR_COOKIE);
+      const state = url.searchParams.get("state") ?? "";
+      if (cookie && state && (await desk(env).isPairLogin(state))) return pairCallback(request, env);
+      return mcpCallback(request, env);
+    }
     if (path === "/pair") return request.method === "POST" ? pairPost(request, env) : pairPage();
-    if (path === "/callback/pair") return pairCallback(request, env);
     return new Response("Not found", { status: 404 });
   },
 };

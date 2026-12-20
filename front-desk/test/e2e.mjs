@@ -26,6 +26,8 @@ function startGithub() {
         assert.equal(url.searchParams.get("code_challenge_method"), "S256");
         assert.equal(url.searchParams.get("scope"), null, "no GitHub permissions are asked for");
         const back = new URL(url.searchParams.get("redirect_uri"));
+        // GitHub Apps accept only the exact callback address, so the front desk always uses /callback.
+        assert.equal(back.pathname, "/callback");
         back.searchParams.set("code", `code-for-${signedInAs}`);
         back.searchParams.set("state", url.searchParams.get("state"));
         res.writeHead(302, { Location: back.toString() }).end();
