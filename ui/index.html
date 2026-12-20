@@ -9,7 +9,10 @@
 <body>
   <header>
     <div>
-      <h1>Your agents</h1>
+      <nav class="tabs">
+        <button id="tab-agents" class="tab active" type="button">Agents</button>
+        <button id="tab-projects" class="tab" type="button">Projects</button>
+      </nav>
       <p id="where" class="muted">Checking…</p>
     </div>
     <div class="header-right">
@@ -24,6 +27,18 @@
   <p id="problem" class="notice bad" hidden></p>
   <p id="result" class="notice" hidden></p>
   <main id="workers" aria-live="polite"></main>
+  <section id="projects" hidden>
+    <p id="projects-loading" class="muted">Looking up your repositories…</p>
+    <div id="projects-body" hidden>
+      <h2>Story team (Codex and Antigravity)</h2>
+      <p id="story-repo" class="muted"></p>
+      <h2>Claude</h2>
+      <p class="muted">Claude fixes issues you label <code>claude</code> in the repositories ticked here.</p>
+      <p id="claude-note" class="notice" hidden></p>
+      <div id="repo-list" class="repo-list"></div>
+      <div class="controls"><button id="save-projects" class="button primary" type="button">Save</button></div>
+    </div>
+  </section>
   <footer>
     <label class="muted small"><input id="autostart" type="checkbox"> Start Agent Control when I sign in</label>
     <span class="footer-right">

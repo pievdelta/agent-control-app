@@ -1,5 +1,6 @@
 mod actions;
 mod agents;
+mod projects;
 mod selfupdate;
 mod update;
 
@@ -118,6 +119,34 @@ fn app_version(app: AppHandle) -> String {
     app.package_info().version.to_string()
 }
 
+#[derive(Serialize)]
+struct ProjectsInfo {
+    story_repo: Option<String>,
+    claude: projects::ClaudeProjects,
+}
+
+#[tauri::command]
+async fn projects_info(app: AppHandle) -> Result<ProjectsInfo, String> {
+    if agents::demo_mode() {
+        return Ok(ProjectsInfo { story_repo: Some("someone/travel-site".into()), claude: projects::demo() });
+    }
+    let saved = update::load(&update_settings_path(&app)?).map(|s| s.repo);
+    tauri::async_runtime::spawn_blocking(move || {
+        let story_repo = saved.or_else(update::detect_repo);
+        Ok(ProjectsInfo { story_repo, claude: projects::read()? })
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn save_claude_projects(repos: Vec<String>) -> Result<Vec<String>, String> {
+    if agents::demo_mode() {
+        return Ok(repos);
+    }
+    tauri::async_runtime::spawn_blocking(move || projects::save(&repos)).await.map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn autostart_enabled(app: AppHandle) -> bool {
     app.autolaunch().is_enabled().unwrap_or(false)
@@ -196,7 +225,9 @@ pub fn run() {
             set_autostart,
             app_update_check,
             app_update_install,
-            app_version
+            app_version,
+            projects_info,
+            save_claude_projects
         ])
         .run(tauri::generate_context!())
         .expect("error while running Agent Control");
