@@ -275,3 +275,19 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Agent Control");
 }
+
+#[cfg(test)]
+mod tests {
+    /// Windows keeps copies of the window's files. Each version loads them under its own
+    /// address, so an update always shows the new screens.
+    #[test]
+    fn window_files_are_loaded_under_the_current_version() {
+        let conf: serde_json::Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let version = conf["version"].as_str().unwrap();
+        let tag = format!("?v={version}");
+        assert_eq!(conf["app"]["windows"][0]["url"].as_str().unwrap(), format!("index.html{tag}"));
+        let page = include_str!("../../ui/index.html");
+        assert!(page.contains(&format!("style.css{tag}")), "style.css needs {tag}");
+        assert!(page.contains(&format!("app.js{tag}")), "app.js needs {tag}");
+    }
+}
