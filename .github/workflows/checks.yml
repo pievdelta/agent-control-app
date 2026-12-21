@@ -27,6 +27,7 @@ jobs:
           python3 -I tests/test_projects.py
           python3 -I tests/test_notes.py
           python3 -I tests/test_usage.py
+          python3 -I tests/test_watchdog.py
       - name: App tests
         run: cargo test --manifest-path src-tauri/Cargo.toml
   front-desk:

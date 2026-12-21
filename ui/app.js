@@ -130,6 +130,13 @@ function render(snapshot) {
     const titles = element("div");
     titles.append(element("h2", "", info.title));
     if (worker.boost_until) titles.append(element("p", "muted", `Working faster until ${clock(worker.boost_until)}`));
+    const watch = (snapshot.watchdog || {})[worker.id];
+    if (watch && watch.stuck) {
+      const since = watch.since ? ` since ${day(watch.since)}` : "";
+      titles.append(element("p", "stuck", `Stuck${since}: ${watch.reason}${watch.detail ? ` (${watch.detail})` : ""}`));
+    } else if (watch && watch.reason) {
+      titles.append(element("p", "muted", watch.reason));
+    }
     head.append(titles, controls(worker, snapshot));
     const cards = element("div", "cards");
     for (const id of info.members) {

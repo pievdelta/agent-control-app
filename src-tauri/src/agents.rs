@@ -40,6 +40,8 @@ pub struct Snapshot {
     pub workers: Vec<Worker>,
     pub can_start_stop: bool,
     pub problem: Option<String>,
+    /// Per worker: idle with work and usage left, and why (see scripts/watchdog.py).
+    pub watchdog: std::collections::HashMap<String, crate::usage::Watch>,
 }
 
 #[derive(Deserialize)]
@@ -92,6 +94,7 @@ pub fn parse(output: &str, computer: &str, source: &str) -> Result<Snapshot, Str
         workers,
         can_start_stop: crate::actions::can_start_stop(),
         problem: None,
+        watchdog: Default::default(),
     })
 }
 
@@ -147,6 +150,7 @@ pub fn demo_from(state: &DemoState) -> Snapshot {
         workers: vec![state.story_team.clone(), state.claude.clone()],
         can_start_stop: true,
         problem: None,
+        watchdog: Default::default(),
     }
 }
 
@@ -175,6 +179,7 @@ fn offline(problem: String, source: &str) -> Snapshot {
         workers: vec![],
         can_start_stop: false,
         problem: Some(problem),
+        watchdog: Default::default(),
     }
 }
 
@@ -216,6 +221,7 @@ pub fn snapshot() -> Snapshot {
             for agent in &mut snap.agents {
                 agent.usage = crate::usage::for_agent(&agent.id);
             }
+            snap.watchdog = crate::usage::watch();
             snap
         }
         Ok(out) => offline(format!("the status check failed (exit {})", out.status.code().unwrap_or(-1)), source),

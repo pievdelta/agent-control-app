@@ -8,6 +8,9 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 const SCRIPT: &str = include_str!("../scripts/usage.py");
+const WATCHDOG: &str = include_str!("../scripts/watchdog.py");
+/// Restart a stopped agent program at most this often.
+const RESTART_EVERY: Duration = Duration::from_secs(30 * 60);
 const EVERY: Duration = Duration::from_secs(10 * 60);
 /// Owner: when a weekly limit resets within 15 hours (three 5-hour windows) and there is
 /// usage left, work constantly instead of leaving it unused.
@@ -25,6 +28,73 @@ pub struct UsageLine {
 }
 
 static LATEST: Mutex<Option<HashMap<String, Vec<UsageLine>>>> = Mutex::new(None);
+static WATCH: Mutex<Option<HashMap<String, Watch>>> = Mutex::new(None);
+static LAST_RESTART: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// What the watchdog found for one worker: is it idle with work and usage left, and why.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Default)]
+pub struct Watch {
+    pub stuck: bool,
+    #[serde(default)]
+    pub reason: Option<String>,
+    #[serde(default)]
+    pub detail: Option<String>,
+    #[serde(default)]
+    pub since: Option<f64>,
+    #[serde(default)]
+    pub recover: Option<String>,
+}
+
+pub fn parse_watch(output: &str) -> Option<HashMap<String, Watch>> {
+    let line = output.lines().rev().find(|l| l.trim_start().starts_with('{'))?;
+    let raw: HashMap<String, Watch> = serde_json::from_str(line).ok()?;
+    Some(
+        raw.into_iter()
+            .filter(|(id, _)| crate::actions::WORKERS.contains(&id.as_str()))
+            .map(|(id, mut w)| {
+                w.reason = w.reason.map(|t| t.chars().take(200).collect());
+                w.detail = w.detail.map(|t| t.chars().take(600).collect());
+                (id, w)
+            })
+            .collect(),
+    )
+}
+
+pub fn watch() -> HashMap<String, Watch> {
+    WATCH.lock().ok().and_then(|m| m.clone()).unwrap_or_default()
+}
+
+/// Runs the watchdog with the latest usage and does the one recovery that is always safe:
+/// starting an agent program that should be running but isn't.
+fn watchdog(usage: &HashMap<String, Vec<UsageLine>>) {
+    use std::io::Write;
+    use std::process::Stdio;
+    let Ok(mut child) = agents::agent_side_command("python3", &["-c", WATCHDOG])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return;
+    };
+    if let Some(mut input) = child.stdin.take() {
+        let _ = input.write_all(serde_json::to_string(usage).unwrap_or_default().as_bytes());
+    }
+    let Ok(out) = child.wait_with_output() else { return };
+    let Some(found) = parse_watch(&String::from_utf8_lossy(&out.stdout)) else { return };
+    for (worker, info) in &found {
+        if info.recover.as_deref() == Some("start") && crate::actions::can_start_stop() {
+            let mut last = LAST_RESTART.lock().unwrap_or_else(|e| e.into_inner());
+            if last.map(|t| t.elapsed() >= RESTART_EVERY).unwrap_or(true) {
+                *last = Some(std::time::Instant::now());
+                let _ = crate::actions::perform(worker, "start");
+            }
+        }
+    }
+    if let Ok(mut latest) = WATCH.lock() {
+        *latest = Some(found);
+    }
+}
 
 /// Reads the script's answer, keeping only known agents and sane values.
 pub fn parse(output: &str) -> Option<HashMap<String, Vec<UsageLine>>> {
@@ -106,6 +176,7 @@ fn refresh() {
     let Ok(out) = agents::agent_side_command("python3", &["-c", SCRIPT]).output() else { return };
     if let Some(parsed) = parse(&String::from_utf8_lossy(&out.stdout)) {
         constant_mode(&parsed);
+        watchdog(&parsed);
         if let Ok(mut latest) = LATEST.lock() {
             *latest = Some(parsed);
         }
@@ -136,6 +207,14 @@ mod tests {
         assert_eq!(parsed["codex"][0].left_percent, 73);
         assert_eq!(parsed["claude"][0].resets_text.as_deref(), Some("Dec 23, 12pm"));
         assert!(parse("garbage").is_none());
+    }
+
+    #[test]
+    fn reads_the_watchdog() {
+        let found = parse_watch(r#"{"story-team": {"stuck": true, "reason": "can't read the story list", "recover": null}, "nope": {"stuck": true}}"#).unwrap();
+        assert_eq!(found.len(), 1);
+        assert!(found["story-team"].stuck);
+        assert_eq!(found["story-team"].reason.as_deref(), Some("can't read the story list"));
     }
 
     fn week(label: &str, left: u8, resets_in: Option<f64>) -> UsageLine {

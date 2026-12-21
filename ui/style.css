@@ -26,6 +26,7 @@ h1 { margin: 0 0 2px; font-size: 24px; }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; }
 .now { margin: 12px 0 0; font-size: 14px; }
 .usage { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.stuck { margin: 4px 0 0; font-size: 13px; font-weight: 600; color: var(--blocked, #b42318); }
 .usage.low { color: var(--blocked, #b42318); font-weight: 600; }
 .now b { font-weight: 600; }
 .working { color: var(--working); background: var(--working-bg); }
