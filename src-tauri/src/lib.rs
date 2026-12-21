@@ -213,6 +213,27 @@ fn show_main(app: &tauri::AppHandle) {
     }
 }
 
+/// On Windows, installs a newer release by itself: a few minutes after start, then every
+/// three hours, but never while a chat request is running. The installer keeps the settings
+/// and reopens the app, so the owner never has to be at the computer for an update.
+fn auto_update(app: AppHandle, current: String, desk: frontdesk::FrontDesk) {
+    if !cfg!(target_os = "windows") || agents::demo_mode() {
+        return;
+    }
+    std::thread::sleep(std::time::Duration::from_secs(3 * 60));
+    loop {
+        if desk.info().working_on == 0 {
+            if let Ok(Some(available)) = selfupdate::check(&current) {
+                if available.installer.is_some() && selfupdate::install(&available).is_ok() {
+                    app.exit(0);
+                    return;
+                }
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_secs(3 * 60 * 60));
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(Demo::default())
@@ -223,7 +244,12 @@ pub fn run() {
             // Chat control: check in with the front desk in the background, once it's set up.
             let desk = frontdesk::FrontDesk::new(app.path().app_config_dir()?, app.package_info().version.to_string());
             app.manage(desk.clone());
+            let idle_desk = desk.clone();
             std::thread::spawn(move || desk.run_forever());
+            // Keep the app itself up to date without anyone at the computer.
+            let handle = app.handle().clone();
+            let current = app.package_info().version.to_string();
+            std::thread::spawn(move || auto_update(handle, current, idle_desk));
             // Started by "start when I sign in": stay in the tray instead of opening the window.
             if std::env::args().any(|a| a == "--background") {
                 if let Some(window) = app.get_webview_window("main") {
