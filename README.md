@@ -33,6 +33,14 @@ and there is still usage left, the app keeps that agent working constantly until
 usage isn't wasted. Codex and Antigravity get this one at a time: the other keeps its hourly pace.
 It never turns a boost off or shortens one.
 
+## Watchdog
+
+Every 10 minutes the app checks each agent group for one thing: is it idle while it has work
+queued and usage left? If so, the card says "Stuck" with the reason in plain words (the agents
+write a `health.json` after every cycle), chats see it in `get_agent_status`, and every change is
+kept in `~/.local/state/agent-control/watchdog.log`. An agent program that should be running but
+isn't is started again on its own.
+
 ## Chat control
 
 Claude, ChatGPT and other AI chats can control the agents through the **front desk**, a small

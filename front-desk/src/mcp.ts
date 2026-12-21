@@ -57,7 +57,8 @@ export function buildServer(desk: DeskStub, by: string): McpServer {
       title: "Agent status",
       description:
         "What each agent is doing right now, how much of its plan is left (usage: percent left per window and when it " +
-        "resets, read every 10 minutes), whether the computer is online, and anything still waiting on the to-do list.",
+        "resets, read every 10 minutes), the watchdog's verdict per agent group (stuck: idle with work and usage left, and the " +
+        "reason in plain words), whether the computer is online, and anything still waiting on the to-do list.",
       annotations: { readOnlyHint: true },
     },
     async () => {
