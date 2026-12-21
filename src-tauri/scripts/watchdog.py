@@ -77,9 +77,10 @@ def check(worker, usage, now):
         items = "; ".join(f"{key} ({why})" for key, why in list(parked.items())[:5])
         return dict(ok, stuck=True, reason="labelled issues it won't retry on its own", detail=items[:600],
                     since=health.get("since"))
-    last = health.get("last_progress_at")
-    quiet = now - last if last else None
-    if health.get("reason") and (quiet is None or quiet > NO_PROGRESS_AFTER[worker]):
+    # Before the first recorded progress, count from when the reason first appeared, so a
+    # freshly installed agent gets the same grace period as one that has been working.
+    last = health.get("last_progress_at") or health.get("since") or at
+    if health.get("reason") and now - last > NO_PROGRESS_AFTER[worker]:
         return dict(ok, stuck=True, reason=health["reason"], detail=health.get("detail"),
                     since=health.get("since"))
     return ok

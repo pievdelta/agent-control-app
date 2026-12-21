@@ -1,7 +1,7 @@
 {
   "name": "agent-control-app",
   "private": true,
-  "version": "0.4.7",
+  "version": "0.4.8",
   "scripts": {
     "dev": "tauri dev",
     "dev:demo": "AGENT_APP_DEMO=1 tauri dev",

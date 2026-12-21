@@ -66,6 +66,12 @@ class WatchdogTest(unittest.TestCase):
         self.health(self.team, at=now, progress=False, last_progress_at=now - 1800, reason="a story failed")
         self.assertFalse(self.run_it()["story-team"]["stuck"])
 
+    def test_new_reason_without_history_gets_the_grace_period(self):
+        self.hold_lock(self.team)
+        now = time.time()
+        self.health(self.team, at=now, progress=False, last_progress_at=None, reason="waiting on open PRs", since=now)
+        self.assertFalse(self.run_it()["story-team"]["stuck"])
+
     def test_out_of_usage_is_not_stuck(self):
         self.hold_lock(self.team)
         self.health(self.team, at=time.time(), progress=False, reason="a story failed")
