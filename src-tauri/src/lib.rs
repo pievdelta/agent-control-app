@@ -5,6 +5,7 @@ mod notes;
 mod projects;
 mod selfupdate;
 mod update;
+mod usage;
 
 use serde::Serialize;
 use std::sync::Mutex;
@@ -246,6 +247,7 @@ pub fn run() {
             app.manage(desk.clone());
             let idle_desk = desk.clone();
             std::thread::spawn(move || desk.run_forever());
+            std::thread::spawn(usage::run_forever);
             // Keep the app itself up to date without anyone at the computer.
             let handle = app.handle().clone();
             let current = app.package_info().version.to_string();

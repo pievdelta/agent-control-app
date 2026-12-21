@@ -25,6 +25,8 @@ h1 { margin: 0 0 2px; font-size: 24px; }
 .role { color: var(--muted); font-size: 13px; margin: 2px 0 14px; min-height: 2.6em; }
 .pill { display: inline-block; padding: 3px 10px; border-radius: 999px; font-weight: 600; font-size: 13px; }
 .now { margin: 12px 0 0; font-size: 14px; }
+.usage { margin: 6px 0 0; font-size: 13px; color: var(--muted); }
+.usage.low { color: var(--blocked, #b42318); font-weight: 600; }
 .now b { font-weight: 600; }
 .working { color: var(--working); background: var(--working-bg); }
 .idle { color: var(--idle); background: var(--idle-bg); }
