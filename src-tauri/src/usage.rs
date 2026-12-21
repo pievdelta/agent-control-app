@@ -9,6 +9,10 @@ use std::time::Duration;
 
 const SCRIPT: &str = include_str!("../scripts/usage.py");
 const EVERY: Duration = Duration::from_secs(10 * 60);
+/// Owner: when a weekly limit resets within 15 hours (three 5-hour windows) and there is
+/// usage left, work constantly instead of leaving it unused.
+const CONSTANT_BEFORE_RESET_SECS: f64 = 15.0 * 3600.0;
+const WORTH_USING_PERCENT: u8 = 5;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub struct UsageLine {
@@ -50,9 +54,44 @@ pub fn for_agent(id: &str) -> Vec<UsageLine> {
     LATEST.lock().ok().and_then(|m| m.as_ref().and_then(|m| m.get(id).cloned())).unwrap_or_default()
 }
 
+/// True when one of these weekly limits resets soon with usage still left. Antigravity's
+/// Claude/GPT pool isn't what its stories use, so only its Gemini week counts.
+pub fn use_it_up(lines: &[UsageLine], now: f64) -> bool {
+    lines.iter().any(|l| {
+        let label = l.label.to_ascii_lowercase();
+        label.ends_with("week")
+            && !label.starts_with("claude/gpt")
+            && l.left_percent >= WORTH_USING_PERCENT
+            && l.resets_at.map(|r| r > now && r - now <= CONSTANT_BEFORE_RESET_SECS).unwrap_or(false)
+    })
+}
+
+fn now() -> f64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
+}
+
+/// Keeps a worker boosted while its usage would otherwise expire unused. It only turns
+/// boost on, never off, and never shortens a longer boost someone already set.
+fn constant_mode(usage: &HashMap<String, Vec<UsageLine>>) {
+    let now = now();
+    let snapshot = agents::snapshot();
+    for worker in snapshot.workers.iter().filter(|w| w.installed && !w.paused) {
+        let lines: Vec<UsageLine> = match worker.id.as_str() {
+            "story-team" => ["codex", "antigravity"].iter().flat_map(|id| usage.get(*id).cloned().unwrap_or_default()).collect(),
+            "claude" => usage.get("claude").cloned().unwrap_or_default(),
+            _ => continue,
+        };
+        let boosted_for = worker.boost_until.map(|u| u - now).unwrap_or(0.0);
+        if use_it_up(&lines, now) && boosted_for < 3600.0 {
+            let _ = crate::actions::perform(&worker.id, "boost-on");
+        }
+    }
+}
+
 fn refresh() {
     let Ok(out) = agents::agent_side_command("python3", &["-c", SCRIPT]).output() else { return };
     if let Some(parsed) = parse(&String::from_utf8_lossy(&out.stdout)) {
+        constant_mode(&parsed);
         if let Ok(mut latest) = LATEST.lock() {
             *latest = Some(parsed);
         }
@@ -83,5 +122,21 @@ mod tests {
         assert_eq!(parsed["codex"][0].left_percent, 73);
         assert_eq!(parsed["claude"][0].resets_text.as_deref(), Some("Dec 23, 12pm"));
         assert!(parse("garbage").is_none());
+    }
+
+    fn week(label: &str, left: u8, resets_in: Option<f64>) -> UsageLine {
+        UsageLine { label: label.into(), left_percent: left, resets_at: resets_in.map(|s| 1000.0 + s), resets_text: None }
+    }
+
+    #[test]
+    fn constant_mode_only_in_the_last_fifteen_hours_with_usage_left() {
+        let h = 3600.0;
+        assert!(use_it_up(&[week("Week", 40, Some(14.0 * h))], 1000.0));
+        assert!(!use_it_up(&[week("Week", 40, Some(16.0 * h))], 1000.0));
+        assert!(!use_it_up(&[week("Week", 3, Some(2.0 * h))], 1000.0));
+        assert!(!use_it_up(&[week("5-hour", 90, Some(1.0 * h))], 1000.0));
+        assert!(!use_it_up(&[week("Week", 40, None)], 1000.0));
+        assert!(use_it_up(&[week("Gemini week", 38, Some(10.0 * h))], 1000.0));
+        assert!(!use_it_up(&[week("Claude/GPT week", 50, Some(10.0 * h))], 1000.0));
     }
 }

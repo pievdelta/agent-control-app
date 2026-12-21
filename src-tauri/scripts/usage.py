@@ -15,7 +15,7 @@ import re
 import shutil
 import subprocess
 import tempfile
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
 
 HOME = Path.home()
@@ -108,6 +108,29 @@ def antigravity():
     return out or None
 
 
+def claude_reset(text):
+    """'Dec 23, 12pm (America/New_York)' -> unix seconds, or None."""
+    match = re.match(r"^(\w{3} \d{1,2}), (\d{1,2})(?::(\d{2}))?\s*([ap]m)\s*\(([\w/+-]+)\)$", text or "")
+    if not match:
+        return None
+    try:
+        from zoneinfo import ZoneInfo
+        zone = ZoneInfo(match[5])
+    except Exception:
+        return None
+    now = datetime.now(timezone.utc)
+    hour = int(match[2]) % 12 + (12 if match[4] == "pm" else 0)
+    for year in (now.year, now.year + 1):
+        try:
+            when = datetime.strptime(f"{match[1]} {year}", "%b %d %Y").replace(
+                hour=hour, minute=int(match[3] or 0), tzinfo=zone)
+        except ValueError:
+            return None
+        if when.timestamp() > now.timestamp() - 86400:
+            return when.timestamp()
+    return None
+
+
 CLAUDE_ROW = re.compile(r"^(Current session|Current week[^:]*):\s*(\d+)% used(?:\s*.\s*resets (.+))?$")
 
 
@@ -124,7 +147,8 @@ def claude():
         if not match:
             continue
         label = "5-hour" if match[1] == "Current session" else "Week"
-        out.append(line(label, 100 - int(match[2]), None, (match[3] or "").strip() or None))
+        text = (match[3] or "").strip() or None
+        out.append(line(label, 100 - int(match[2]), claude_reset(text), text))
     out.sort(key=lambda item: item["label"] != "Week")
     return out or None
 
