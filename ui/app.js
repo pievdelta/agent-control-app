@@ -34,6 +34,10 @@ function clock(seconds) {
   return new Date(seconds * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
+function day(seconds) {
+  return new Date(seconds * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
 function show(kind, text) {
   const node = document.getElementById("result");
   node.hidden = !text;
@@ -134,6 +138,10 @@ function render(snapshot) {
       const card = element("article", "card");
       card.append(element("h3", "", agent.name), element("p", "role", agent.role));
       card.append(element("span", `pill ${agent.state}`, LABELS[agent.state] || LABELS.unknown));
+      for (const use of agent.usage || []) {
+        const when = use.resets_at ? `resets ${day(use.resets_at)}` : use.resets_text ? `resets ${use.resets_text}` : "";
+        card.append(element("p", `usage${use.left_percent <= 15 ? " low" : ""}`, `${use.label}: ${use.left_percent}% left${when ? `, ${when}` : ""}`));
+      }
       if (agent.story) {
         const now = element("p", "now");
         now.append(element("b", "", "Now: "), document.createTextNode(agent.story));

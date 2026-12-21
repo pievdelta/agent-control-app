@@ -16,6 +16,8 @@ pub struct Agent {
     pub role: String,
     pub state: String,
     pub story: Option<String>,
+    /// How much of the agent's plan is left, newest readout (empty until the first one).
+    pub usage: Vec<crate::usage::UsageLine>,
 }
 
 /// A program on the computer that runs one or more agents. Buttons act on workers:
@@ -78,7 +80,7 @@ pub fn parse(output: &str, computer: &str, source: &str) -> Result<Snapshot, Str
             let (name, role) = describe(&a.id);
             let state = if KNOWN_STATES.contains(&a.state.as_str()) { a.state } else { "unknown".into() };
             let story = a.story.filter(|s| !s.trim().is_empty()).map(|s| s.chars().take(120).collect());
-            Agent { id: a.id, name: name.into(), role: role.into(), state, story }
+            Agent { id: a.id, name: name.into(), role: role.into(), state, story, usage: vec![] }
         })
         .collect();
     let workers = raw.workers.into_iter().filter(|w| crate::actions::WORKERS.contains(&w.id.as_str())).collect();
@@ -125,6 +127,12 @@ pub fn demo_from(state: &DemoState) -> Snapshot {
             role: role.into(),
             state: state.into(),
             story: if state == "working" { busy.map(Into::into) } else { None },
+            usage: vec![crate::usage::UsageLine {
+                label: "Week".into(),
+                left_percent: 64,
+                resets_at: Some(now() + 3.0 * 86400.0),
+                resets_text: None,
+            }],
         }
     };
     Snapshot {
@@ -156,7 +164,7 @@ fn offline(problem: String, source: &str) -> Snapshot {
         .iter()
         .map(|id| {
             let (name, role) = describe(id);
-            Agent { id: (*id).into(), name: name.into(), role: role.into(), state: "unknown".into(), story: None }
+            Agent { id: (*id).into(), name: name.into(), role: role.into(), state: "unknown".into(), story: None, usage: vec![] }
         })
         .collect();
     Snapshot {
@@ -204,7 +212,11 @@ pub fn snapshot() -> Snapshot {
     match command.output() {
         Ok(out) if out.status.success() => {
             let text = String::from_utf8_lossy(&out.stdout);
-            parse(&text, &computer_name(), source).unwrap_or_else(|e| offline(e, source))
+            let mut snap = parse(&text, &computer_name(), source).unwrap_or_else(|e| offline(e, source));
+            for agent in &mut snap.agents {
+                agent.usage = crate::usage::for_agent(&agent.id);
+            }
+            snap
         }
         Ok(out) => offline(format!("the status check failed (exit {})", out.status.code().unwrap_or(-1)), source),
         Err(e) => offline(format!("couldn't run the status check: {e}"), source),
