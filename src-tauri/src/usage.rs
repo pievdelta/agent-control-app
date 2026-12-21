@@ -70,20 +70,34 @@ fn now() -> f64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs_f64()).unwrap_or(0.0)
 }
 
-/// Keeps a worker boosted while its usage would otherwise expire unused. It only turns
-/// boost on, never off, and never shortens a longer boost someone already set.
+/// Keeps an agent working constantly while its usage would otherwise expire unused. Codex
+/// and Antigravity share one program, so the story team gets constant mode per agent: only
+/// the agent near its reset works between the hourly cycles, and the other's usage is left
+/// alone. It only turns things on, never off, and never shortens a longer boost.
 fn constant_mode(usage: &HashMap<String, Vec<UsageLine>>) {
     let now = now();
     let snapshot = agents::snapshot();
     for worker in snapshot.workers.iter().filter(|w| w.installed && !w.paused) {
-        let lines: Vec<UsageLine> = match worker.id.as_str() {
-            "story-team" => ["codex", "antigravity"].iter().flat_map(|id| usage.get(*id).cloned().unwrap_or_default()).collect(),
-            "claude" => usage.get("claude").cloned().unwrap_or_default(),
-            _ => continue,
-        };
-        let boosted_for = worker.boost_until.map(|u| u - now).unwrap_or(0.0);
-        if use_it_up(&lines, now) && boosted_for < 3600.0 {
-            let _ = crate::actions::perform(&worker.id, "boost-on");
+        match worker.id.as_str() {
+            "story-team" => {
+                for engine in ["codex", "antigravity"] {
+                    if use_it_up(&usage.get(engine).cloned().unwrap_or_default(), now) {
+                        // The agent's own command extends, never shortens, and logs only changes.
+                        let _ = agents::agent_side_command(
+                            "sh",
+                            &["-c", "cd \"$HOME\" && exec \"$0\" \"$@\"", ".local/bin/dreamline-agent", "boost-engine", engine, "4"],
+                        )
+                        .output();
+                    }
+                }
+            }
+            "claude" => {
+                let boosted_for = worker.boost_until.map(|u| u - now).unwrap_or(0.0);
+                if use_it_up(&usage.get("claude").cloned().unwrap_or_default(), now) && boosted_for < 3600.0 {
+                    let _ = crate::actions::perform("claude", "boost-on");
+                }
+            }
+            _ => {}
         }
     }
 }

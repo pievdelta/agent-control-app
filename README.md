@@ -29,8 +29,9 @@ A new release is published automatically when the version number in
 ## Usage
 
 Each agent card shows how much of its plan is left. When a weekly limit resets within 15 hours
-and there is still usage left, the app keeps that agent's group working constantly (boost) until
-the reset, so the usage isn't wasted. It never turns a boost off or shortens one.
+and there is still usage left, the app keeps that agent working constantly until the reset, so the
+usage isn't wasted. Codex and Antigravity get this one at a time: the other keeps its hourly pace.
+It never turns a boost off or shortens one.
 
 ## Chat control
 
