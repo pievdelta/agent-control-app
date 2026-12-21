@@ -26,6 +26,12 @@ show a warning the first time.
 A new release is published automatically when the version number in
 `src-tauri/tauri.conf.json` changes on main.
 
+## Usage
+
+Each agent card shows how much of its plan is left. When a weekly limit resets within 15 hours
+and there is still usage left, the app keeps that agent's group working constantly (boost) until
+the reset, so the usage isn't wasted. It never turns a boost off or shortens one.
+
 ## Chat control
 
 Claude, ChatGPT and other AI chats can control the agents through the **front desk**, a small

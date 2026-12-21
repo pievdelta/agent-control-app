@@ -41,8 +41,13 @@ class UsageTest(unittest.TestCase):
         self.assertEqual(usage["antigravity"][0]["label"], "Gemini week")
         self.assertEqual(usage["antigravity"][0]["left_percent"], 38)
         self.assertEqual(usage["antigravity"][1], {"label": "Claude/GPT 5-hour", "left_percent": 100, "resets_at": None, "resets_text": None})
-        self.assertEqual(usage["claude"][0], {"label": "Week", "left_percent": 54, "resets_at": None,
-                                              "resets_text": "Dec 23, 12pm (America/New_York)"})
+        week = usage["claude"][0]
+        self.assertEqual((week["label"], week["left_percent"], week["resets_text"]),
+                         ("Week", 54, "Dec 23, 12pm (America/New_York)"))
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        when = datetime.fromtimestamp(week["resets_at"], ZoneInfo("America/New_York"))
+        self.assertEqual((when.month, when.day, when.hour, when.minute), (12, 23, 12, 0))
         self.assertEqual(usage["claude"][1]["left_percent"], 73)
 
     def test_missing_or_broken_tools_are_left_out(self):
